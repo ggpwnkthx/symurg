@@ -170,6 +170,8 @@ The members of a group do not always equal the client devices that the group per
 A client device that registers key packages is a pending member of each group that permits it.
 A device that is removed, or that has no session for 30 days, is a pending removal.
 The gateway sends a `group_sync` frame to the members with the pending members and the pending removals.
+The frame has the keys `group_id`, `epoch`, `additions` and `removals`.
+An addition is an object with the keys `account` and `device_id`, and a removal is the number of a leaf.
 A member adds a pending member with a commit, and it removes a pending removal with a commit.
 After a commit that adds a member, the gateway names the new member in a `group_sync` frame.
 A client that keeps its own messages can then send the new member the keys of earlier epochs.
@@ -355,7 +357,7 @@ Refer to MSG-45 to MSG-54 of Messaging for the group of a message and the permis
 | ENC-70 | Register client device `d2` for account `a1` with a key package. Keep the session of `d1` open in the device group of `a1`. Make sure that the session of `d1` receives a `group_sync` frame after the registration. |
 | ENC-71 | Register client device `d2` for account `a1` with a key package. Read the `group_sync` frame of the device group of `a1`. Make sure that the frame names `d2` in its additions and carries no key package. |
 | ENC-72 | Add device `d2` to the device group of `a1`. Remove device `d2`. Read the `group_sync` frame of the group. Make sure that the frame names the leaf of `d2` in its removals. |
-| ENC-73 | Create the device group of `a1` from the session of `d1`. Add `d2` with a commit from `d1`. Make sure that the session of `d1` receives a `group_sync` frame that names `d2` in its joined members. |
+| ENC-73 | Create the device group of `a1` from the session of `d1`. Add `d2` with a commit from `d1`. Make sure that the session of `d1` receives a `group_sync` frame that names `d2` in its additions. |
 | ENC-7 | Send a publish request whose `message` value has 49153 base64url characters. Make sure that the gateway answers with status 413. Send a `publish` frame whose `message` value has 49153 base64url characters. Make sure that the gateway answers with an `error` frame and keeps the session open. |
 | ENC-74 | Send a publish frame whose message is a public message. Make sure that the gateway answers with an `error` frame with the code `bad_request`. |
 | ENC-75 | Send a publish frame with an application message of epoch 0 in a group at epoch 1. Make sure that the gateway answers with an `error` frame with the code `conflict`. |
