@@ -132,6 +132,7 @@ The checks on an iPhone are in the section Checks by a person.
   - The gateway signs the person in with a bound connection token and keeps it in memory
   - The demonstration script shows a notification from a publish request
   - The gateway tells the page whether it has a sign-in session
+  - The gateway redirects a failed sign-in to /?signin=failed and the page shows it
 - Carried: None.
 
 ## Deferred
