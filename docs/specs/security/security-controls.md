@@ -51,7 +51,7 @@ This specification does not include:
 | push payload | A push payload is the data that the gateway sends to a provider for one push notification. |
 | rate limit | A rate limit is the maximum number of operations in a time window. |
 | service | A service is a server-side sender that publishes notifications to accounts under the publish policy. |
-| session | A session is the WebSocket connection of one member, from authentication to its close. |
+| session | A session is the WebSocket connection of one member, from its upgrade to its close. |
 | sign-in session | A sign-in session is the server-side record that links a browser cookie to the connection token of an account. |
 | signature key | A signature key is the Ed25519 key pair that a member uses to sign its key packages, its commits, its messages and its proofs of possession. |
 | topic settings | Topic settings are the lifetime that an operator sets for one account and topic. |
@@ -114,7 +114,7 @@ An answer with status 429 carries the `Retry-After` header.
 ### 4.5 Revocation of an account
 
 An operator revokes an account with an HTTP `POST` request to the path `/v1/accounts/{account}/revocation`.
-The request carries the operator credential in the `Authorization` header.
+The request carries the key identifier of the operator credential in the `Authorization` header.
 A revoked account cannot open a session, register a device, publish a key package or set a grant.
 The gateway accepts no message from a revoked account and no message for it.
 The gateway sends no push notification to the devices of a revoked account.
