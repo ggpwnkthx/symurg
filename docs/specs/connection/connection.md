@@ -23,7 +23,7 @@ This specification includes:
 This specification does not include:
 
 - the registration of a device. Push notifications has it: PSH-1 to PSH-9.
-- the groups, the commits and the application messages. End-to-end encryption has them: ENC-26 to ENC-90.
+- the groups, the commits and the application messages. End-to-end encryption has them: ENC-7, ENC-13 to ENC-15 and ENC-26 to ENC-90.
 - the publish request, the queue and the receipts. Messaging has them: MSG-1 to MSG-63.
 - the revocation of an account and the rules for logs and secrets. Security controls has them: SEC-1 to SEC-36.
 - the health endpoint and the metrics. Service operations has them: OPS-1 to OPS-15.
@@ -45,11 +45,12 @@ This specification does not include:
 | notifier | A notifier is a device that receives push notifications and holds no key. |
 | origin | An origin is the scheme, host and port that a client sends in the `Origin` header of a request. |
 | proof of possession | A proof of possession is the DPoP proof that the holder of a connection token sends with a request. |
+| publish policy | The publish policy is the configured rules that tell which service may publish to which account and topic. |
 | publisher | A publisher is anything that sends a notification on a channel that it has permission to publish to. |
 | rate limit | A rate limit is the maximum number of operations in a time window. |
 | scope | A scope is a permission value in a connection token that the gateway compares with its configured scope. |
 | service | A service is a server-side sender that publishes notifications to accounts under the publish policy. |
-| session | A session is the WebSocket connection of one member, from authentication to its close. |
+| session | A session is the WebSocket connection of one member, from its upgrade to its close. |
 | signature key | A signature key is the Ed25519 key pair that a member uses to sign its key packages, its commits, its messages and its proofs of possession. |
 | token issuer | The token issuer is the OpenID Connect provider that signs the connection tokens. |
 
@@ -212,14 +213,14 @@ Messaging tells the frames of a message, and End-to-end encryption tells the fra
 - **CON-50** When a device is removed, the gateway must close every open session of the device with code 4403.
 - **CON-52** The gateway must bind an open session without a device to the service of the token.
 - **CON-53** The gateway must close a session with code 4401 if its connection token has no `cnf.jkt` claim.
-- **CON-54** The gateway must answer a request with status 401 if its connection token has no `cnf.jkt` claim.
+- **CON-54** The gateway must answer a request that carries a connection token with status 401 if the token has no `cnf.jkt` claim.
 
 ### The proof of possession
 
 - **CON-46** The gateway must reject a proof of possession whose signature does not match the key of the `cnf.jkt` claim.
 - **CON-47** The gateway must reject a proof of possession whose `htm`, `htu`, `iat` or `ath` claim is not valid for the request.
 - **CON-48** The gateway must reject a proof of possession whose `jti` claim was used in the last 60 seconds.
-- **CON-49** The gateway must answer a request without a valid proof of possession with status 401.
+- **CON-49** The gateway must answer a request with a connection token and without a valid proof of possession with status 401.
 
 ### Limits of a session
 
@@ -255,7 +256,7 @@ Refer to ENC-26 to ENC-38 of End-to-end encryption for the key packages of a mem
 | CON-2 | Send an upgrade request over plain HTTP to a gateway with no trusted proxy. Make sure that the gateway answers with status 403 and does not upgrade. |
 | CON-3 | Configure an allowlist with one origin. Send an upgrade request with an `Origin` header of another origin. Make sure that the gateway answers with status 403 and does not upgrade. |
 | CON-4 | Send 31 upgrade requests from one address in one minute. Make sure that the last request gets status 429. |
-| CON-5 | Open 1000 sessions and send no `authenticate` frame. Send one more upgrade request. Make sure that the request gets status 503. |
+| CON-5 | Open 1000 sessions from 34 addresses in less than 5 seconds and send no `authenticate` frame. Send one more upgrade request from another address. Make sure that the request gets status 503. |
 | CON-38 | Send an upgrade request with the header `Sec-WebSocket-Extensions: permessage-deflate`. Make sure that the answer has no `Sec-WebSocket-Extensions` header. |
 | CON-6 | Open a session. Send an `authenticate` frame with a valid connection token and a registered client device. Make sure that the gateway answers with an `authenticated` frame. |
 | CON-7 | Open a session. Send no frame for 5 seconds. Make sure that the gateway closes the session with code 4408. |
@@ -266,7 +267,7 @@ Refer to ENC-26 to ENC-38 of End-to-end encryption for the key packages of a mem
 | CON-12 | Start the gateway without a token issuer. Send an `authenticate` frame with a well formed token. Make sure that the gateway closes the session with code 4401. |
 | CON-13 | Open a session with a valid token for account `a1` and device `d9`, which is not registered to `a1`. Make sure that the gateway closes the session with code 4403. |
 | CON-14 | Open a session for account `a1` and device `d1`. Publish a message to account `a2`. Make sure that the session of `d1` receives no group event. |
-| CON-15 | Open a session and send no `authenticate` frame. Publish a message to the account of its token. Make sure that the session receives no frame. |
+| CON-15 | Open a session and send no `authenticate` frame. Publish a message at once to the device group of account `a1`, which has device `d1`. Make sure that the session receives no frame. |
 | CON-16 | Open two sessions for account `a1`. Revoke account `a1`. Make sure that both sessions close with code 4403. |
 | CON-17 | Revoke account `a1`. Open a session with a valid, unexpired token for account `a1`. Make sure that the gateway closes the session with code 4403. |
 | CON-31 | Configure the scope `gateway`. Send an `authenticate` frame with a token whose scope is `openid`. Make sure that the gateway closes the session with code 4401. |

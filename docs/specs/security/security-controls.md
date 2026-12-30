@@ -24,7 +24,7 @@ This specification does not include:
 - the check of the connection token and the limits of a session. Connection has them: CON-1 to CON-54.
 - the publish policy, the grants and the limits of publishing. Messaging has them: MSG-1 to MSG-63.
 - the device token and the web push subscription. Push notifications has them: PSH-1 to PSH-49.
-- the encryption of the content of a message. End-to-end encryption has it: ENC-1 to ENC-90.
+- the encryption of the content of a message. End-to-end encryption has it: ENC-2 to ENC-90.
 
 ## 3. Terms
 
@@ -33,6 +33,7 @@ This specification does not include:
 | account | An account is the identity that owns devices and receives messages. |
 | application message | An application message is the encrypted message that a member sends in a group. |
 | audit event | An audit event is a record of a security relevant action that holds no secret. |
+| client | A client is the application on a client device. |
 | client device | A client device is a device that holds a signature key and can be a member of a group. |
 | connection token | A connection token is the short-lived access token that a member presents to the gateway. |
 | credential | A credential is the connection token that a leaf carries to prove the identity of its member. |
@@ -51,7 +52,7 @@ This specification does not include:
 | push payload | A push payload is the data that the gateway sends to a provider for one push notification. |
 | rate limit | A rate limit is the maximum number of operations in a time window. |
 | service | A service is a server-side sender that publishes notifications to accounts under the publish policy. |
-| session | A session is the WebSocket connection of one member, from authentication to its close. |
+| session | A session is the WebSocket connection of one member, from its upgrade to its close. |
 | sign-in session | A sign-in session is the server-side record that links a browser cookie to the connection token of an account. |
 | signature key | A signature key is the Ed25519 key pair that a member uses to sign its key packages, its commits, its messages and its proofs of possession. |
 | topic settings | Topic settings are the lifetime that an operator sets for one account and topic. |
@@ -114,7 +115,7 @@ An answer with status 429 carries the `Retry-After` header.
 ### 4.5 Revocation of an account
 
 An operator revokes an account with an HTTP `POST` request to the path `/v1/accounts/{account}/revocation`.
-The request carries the operator credential in the `Authorization` header.
+The request carries the key identifier of the operator credential in the `Authorization` header.
 A revoked account cannot open a session, register a device, publish a key package or set a grant.
 The gateway accepts no message from a revoked account and no message for it.
 The gateway sends no push notification to the devices of a revoked account.

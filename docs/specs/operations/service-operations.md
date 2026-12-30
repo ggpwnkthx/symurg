@@ -38,7 +38,7 @@ This specification does not include:
 | platform | A platform is the push service family of a device, for example APNs, FCM or Web Push. |
 | provider | A provider is the push service of a platform that delivers push notifications to devices. |
 | queue | The queue is the store of pending events, with one list for each member. |
-| session | A session is the WebSocket connection of one member, from authentication to its close. |
+| session | A session is the WebSocket connection of one member, from its upgrade to its close. |
 
 ## 4. Concepts
 
@@ -46,6 +46,8 @@ This specification does not include:
 
 The gateway reads its configuration from environment variables.
 Each setting has a default or is necessary.
+Every limit of the gateway is a setting with a default, and the maximum lifetime of a key package is a limit.
+The window of a rate limit is one minute and is not a setting, and the frame limit of the runtime is not a setting.
 If a necessary setting is missing or a setting is not valid, the gateway prints the name of the setting and stops.
 
 ### 4.2 Health and readiness

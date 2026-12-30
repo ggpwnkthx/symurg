@@ -94,29 +94,29 @@ Expected: `2 pass`, `0 fail`; exit code 0
   - `readSecretFile` in `src/config.ts`: `readSecretFile(path: string): Outcome<string>`
 - Uses: none
 
-**Goal.** The gateway reads every setting from the environment and its secrets from protected files. It stops at the first setting that is missing or not valid.
+**Goal.** The gateway reads every setting from the environment and its secrets from protected files. It names every setting that is missing or not valid and stops.
 
 **Steps**
 1. Create `src/config.ts` with `Config`, `loadConfig` and `readSecretFile`. `loadConfig` reads every setting from `env`. A property of `Config` has the name of its setting in lower camel case: `OIDC_ISSUER` becomes `issuer` and `MAX_SESSIONS_PER_ACCOUNT` becomes `maxSessionsPerAccount`.
 2. Read the settings of the process and of the token issuer: `DATA_DIR`, `PORT`, `TLS_CERT_FILE`, `TLS_KEY_FILE`, `TRUSTED_PROXIES`, `ORIGIN_ALLOWLIST`, `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_SCOPE`, `OIDC_ALGORITHMS`, `TOKEN_MAX_LIFETIME_SECONDS`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET_FILE`, `OIDC_REDIRECT_URI`, `PROVIDER_CA_FILE` and `MLS_CIPHER_SUITE`.
 3. Read the settings of the policy, the keys and the providers: `PUBLISH_POLICY`, `OPERATOR_KEYS`, `DATA_KEY_FILE`, `DATA_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_KEY_FILE`, `APNS_BUNDLE_ID`, `APNS_HOST`, `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY_FILE`, `FCM_TOKEN_URL`, `VAPID_SUBJECT`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY_FILE`, `WEBPUSH_ENDPOINT_ALLOWLIST`.
 4. The limits of sessions and requests and their defaults are `SESSIONS_PER_MINUTE_PER_ADDRESS` 30, `MAX_WAITING_SESSIONS` 1000, `MAX_SESSIONS_PER_ACCOUNT` 10, `FRAMES_PER_MINUTE` 120, `MAX_FRAME_BYTES` 65536, `MAX_UNSENT_BYTES` 1048576 and `MAX_BODY_BYTES` 131072.
-5. The limits of groups and messages and their defaults are `MESSAGES_PER_MINUTE_PER_SENDER` 120, `MESSAGES_PER_MINUTE_PER_ACCOUNT` 600, `KEY_PACKAGES_PER_MEMBER` 5, `KEY_PACKAGE_REQUESTS_PER_MINUTE` 60, `GROUPS_PER_MINUTE` 10, `COMMITS_PER_MINUTE_PER_GROUP` 10, `MAX_GROUP_MEMBERS` 32, `MAX_APPLICATION_MESSAGE_BYTES` 49152 and `EVENTS_IN_FLIGHT` 32.
-6. The times and their defaults are `AUTH_TIMEOUT_SECONDS` 5, `HEARTBEAT_SECONDS` 30, `IDLE_SECONDS` 45, `RECEIPT_TIMEOUT_SECONDS` 30, `TOPIC_TTL_SECONDS` 86400, `MAX_TOPIC_TTL_SECONDS` 604800, `IDEMPOTENCY_TTL_SECONDS` 3600, `DEVICE_IDLE_DAYS` 30, `PUSH_RETRY_SECONDS` `1,2,4,8,16` and `PUSH_TIMEOUT_SECONDS` 10.
-7. `readSecretFile` gives the content, `failure("unreadable", "The secret file cannot be read.")` or `failure("mode", "The secret file must have mode 0600.")`. `loadConfig` stops at the first missing or invalid setting: `failure("missing", "The setting DATA_DIR is missing.")` or `failure("invalid", "The setting ORIGIN_ALLOWLIST is not valid.")`.
-8. `PUBLISH_POLICY` is a JSON list of rules with the keys `service`, `account` and `topics`, and `OPERATOR_KEYS` is a JSON object that maps a key identifier to the base64url of an Ed25519 public key of 32 bytes. The configuration keeps the public keys only. A setting whose name ends with `_FILE` names a secret file.
+5. The group and message limits and defaults are `PUBLISH_REQUESTS_PER_MINUTE_PER_SENDER` 120, `MESSAGES_PER_MINUTE_PER_ACCOUNT` 600, `KEY_PACKAGES_PER_MEMBER` 5, `KEY_PACKAGE_REQUESTS_PER_MINUTE` 60, `GROUPS_PER_MINUTE` 10, `COMMITS_PER_MINUTE_PER_GROUP` 10, `MAX_GROUP_MEMBERS` 32, `MAX_APPLICATION_MESSAGE_CHARS` 49152 base64url characters, `MAX_DISPLAY_TEXT_CHARS` 128 and `EVENTS_IN_FLIGHT` 32.
+6. The times and defaults are `AUTH_TIMEOUT_SECONDS` 5, `HEARTBEAT_SECONDS` 30, `IDLE_SECONDS` 45, `RECEIPT_TIMEOUT_SECONDS` 30, `TOPIC_TTL_SECONDS` 86400, `MAX_TOPIC_TTL_SECONDS` 604800, `IDEMPOTENCY_TTL_SECONDS` 3600, `DEVICE_IDLE_DAYS` 30, `KEY_PACKAGE_LIFETIME_DAYS` 30, `PUSH_RETRY_SECONDS` `1,2,4,8,16`, `PUSH_TIMEOUT_SECONDS` 10, `SIGNIN_TIMEOUT_SECONDS` 10 and `MAX_PUSH_PAYLOAD_BYTES` 3993.
+7. `readSecretFile` gives the content, `failure("unreadable", "The secret file " + path + " cannot be read.")` or `failure("mode", "The secret file " + path + " must have mode 0600.")`. A failure of a secret file is the result of `loadConfig`. A setting whose name ends with `_FILE` names a secret file.
+8. `PUBLISH_POLICY` is a JSON list of rules with the keys `service`, `account` and `topics`, and `OPERATOR_KEYS` is a JSON object that maps a key identifier to a base64url Ed25519 public key of 32 bytes. `loadConfig` gives one failure that names each setting that is missing or not valid: `failure("invalid", "Missing or invalid settings: DATA_DIR, ORIGIN_ALLOWLIST.")`.
 
 **Tests**
 
 | Test name | File | Asserts |
 | --- | --- | --- |
 | `OPS-1: a setting comes from the environment` | `tests/config.test.ts` | With `ORIGIN_ALLOWLIST=https://app.example`, the result of `loadConfig` has the list `["https://app.example"]`. |
-| `OPS-2 OPS-3: a missing setting is named` | same | Without `DATA_DIR`, the result is a failure with the reason `missing` and the message `The setting DATA_DIR is missing.` |
-| `OPS-2 OPS-3: an invalid setting is named` | same | With `ORIGIN_ALLOWLIST=not a url`, the result is a failure with the reason `invalid` and the message `The setting ORIGIN_ALLOWLIST is not valid.` |
+| `OPS-2: a missing setting is named` | same | Without `DATA_DIR`, the result is a failure with the reason `invalid` and the message `Missing or invalid settings: DATA_DIR.` |
+| `OPS-2 OPS-3: every setting that is missing or not valid is named` | same | Without `DATA_DIR` and with `ORIGIN_ALLOWLIST=not a url`, the result is a failure with the reason `invalid` and the message `Missing or invalid settings: DATA_DIR, ORIGIN_ALLOWLIST.` |
 | `SEC-1: a secret comes from a file` | same | With `DATA_KEY_FILE` set to a file of mode `0600` that holds 32 bytes, the config has a data key of 32 bytes. |
-| `SEC-2: a secret file with another mode stops the start` | same | With `DATA_KEY_FILE` set to a file of mode `0644`, the result is a failure with the reason `mode`. |
-| `SEC-3: an invalid publish policy stops the start` | same | With `PUBLISH_POLICY={`, the result is a failure with the reason `invalid` and the message `The setting PUBLISH_POLICY is not valid.` |
-| `OPS-13: an invalid operator key stops the start` | same | With `OPERATOR_KEYS={"op1":"not-a-key"}`, the result is a failure with the reason `invalid` and the message `The setting OPERATOR_KEYS is not valid.` |
+| `SEC-2: a secret file with another mode stops the start` | same | With `DATA_KEY_FILE` set to a file of mode `0644`, the result is a failure with the reason `mode` and a message that starts with `The secret file ` and ends with ` must have mode 0600.` |
+| `SEC-3: an invalid publish policy stops the start` | same | With `PUBLISH_POLICY={`, the result is a failure with the reason `invalid` and the message `Missing or invalid settings: PUBLISH_POLICY.` |
+| `OPS-13: an invalid operator key stops the start` | same | With `OPERATOR_KEYS={"op1":"not-a-key"}`, the result is a failure with the reason `invalid` and the message `Missing or invalid settings: OPERATOR_KEYS.` |
 | `SEC-36: the configuration holds no private key of an operator` | same | With `OPERATOR_KEYS={"op1":"<public key>"}`, the value of `operatorKeys.op1` is the public key and the JSON of the config does not contain the private key of the test operator. |
 
 **Acceptance**
@@ -131,6 +131,7 @@ Expected: `8 pass`, `0 fail`; exit code 0
 **Done when**
 - [ ] `loadConfig` reads no file except through `readSecretFile`.
 - [ ] No default value is a secret.
+- [ ] `MAX_APPLICATION_MESSAGE_CHARS` counts the characters of the base64url text of an application message, so 49152 characters are 36864 bytes.
 
 ### M1-S1-T03 Write the log lines and the audit events
 
@@ -234,7 +235,9 @@ Expected: `2 pass`, `0 fail`; exit code 0
   - `Router` in `src/http/router.ts`: `interface Router { add(route: Route): void; handle(request: Request, context: RequestContext): Promise<Response> }`
   - `createRouter` in `src/http/router.ts`: `createRouter(config: Config, logger: Logger): Router`
   - `problem` in `src/http/problem.ts`: `problem(status: number, title: string, detail: string): Response`
-- Uses: none
+- Uses:
+  - `Config` in `src/config.ts`: `interface Config // every setting of the gateway with its default` (M1-S1-T02)
+  - `Logger` in `src/log/logger.ts`: `interface Logger { info(event: string, fields?: Record<string, unknown>): void; warn(event: string, fields?: Record<string, unknown>): void; error(event: string, fields?: Record<string, unknown>): void; lines(): string[] }` (M1-S1-T03)
 
 **Goal.** The gateway answers each HTTP request through one router. The router adds the security headers and the problem documents. It answers an unknown path, a wrong method and a body that is too large.
 
@@ -242,7 +245,7 @@ Expected: `2 pass`, `0 fail`; exit code 0
 1. Create `src/http/router.ts` with `Route`, `Handler`, `RequestContext`, `Router` and `createRouter`. A path can hold a parameter in braces, and the handler receives its value in `context.params`.
 2. Create `src/http/problem.ts` with `problem`. The body is a JSON object with the keys `type`, `title`, `status` and `detail`, the `type` is `about:blank`, and the content type is `application/problem+json`.
 3. A request for a path without a route gets `problem(404, "Not Found", "The path " + url.pathname + " does not exist.")`. A request with a method that the path does not have gets status 405 and the header `Allow` with the methods of the path.
-4. A request whose `Content-Length` is above `MAX_BODY_BYTES` gets `problem(413, "Payload Too Large", "The body is larger than 131072 bytes.")`, and the router does not read the body.
+4. A request whose `Content-Length` is above `MAX_BODY_BYTES` gets `problem(413, "Payload Too Large", "The body is larger than " + config.maxBodyBytes + " bytes.")`, and the router does not read the body.
 5. The router adds the header `Strict-Transport-Security: max-age=31536000` when `context.secure` is true, and `Cache-Control: no-store` when the request has an `Authorization` header or a `Cookie` header.
 6. The router adds the header `Retry-After: 1` to an answer with status 429 that has no `Retry-After` header.
 7. The router adds `Access-Control-Allow-Origin` only when the `Origin` header of the request is in the allowlist of the configuration, and then it adds `Vary: Origin`. A request with the method `OPTIONS` gets the methods of the path in `Access-Control-Allow-Methods`.
@@ -282,22 +285,24 @@ Expected: `8 pass`, `0 fail`; exit code 0
 - Read: docs/specs/connection/connection.md section 4.3 "Authentication after the upgrade"; docs/specs/operations/service-operations.md section 4.2 "Health and readiness"
 - Files: create `src/auth/issuer.ts`; create `tests/issuer.ts`; create `tests/issuer.test.ts`
 - Gives:
-  - `IssuerKeys` in `src/auth/issuer.ts`: `interface IssuerKeys { keys(kid: string): Promise<Outcome<CryptoKey[]>>; refresh(): Promise<Outcome<void>>; readable(): boolean }`
+  - `IssuerKeys` in `src/auth/issuer.ts`: `interface IssuerKeys { keys(kid: string): Promise<Outcome<CryptoKey[]>>; refresh(): Promise<Outcome<void>>; sweep(): Promise<void>; readable(): boolean }`
   - `createIssuerKeys` in `src/auth/issuer.ts`: `createIssuerKeys(issuer: string, fetchFn: typeof fetch, clock: Clock): IssuerKeys`
   - `TestKey` in `tests/issuer.ts`: `interface TestKey { kid: string; privateKey: CryptoKey; publicJwk: JsonWebKey; thumbprint: string }`
   - `TestIssuer` in `tests/issuer.ts`: `interface TestIssuer { url: string; token(claims: Record<string, unknown>, key?: TestKey): Promise<string>; keys(): TestKey[]; stop(): Promise<void> }`
   - `createTestKey` in `tests/issuer.ts`: `createTestKey(): Promise<TestKey>`
   - `startTestIssuer` in `tests/issuer.ts`: `startTestIssuer(options?: { keys?: TestKey[]; metadata?: boolean; openid?: boolean }): Promise<TestIssuer>`
-- Uses: none
+- Uses:
+  - `Clock` in `src/clock.ts`: `interface Clock { now(): number }` (M1-S1-T01)
+  - `unknown` in `src/result.ts`: `unknown(cause: string, message: string): Unknown` (M1-S1-T01)
 
-**Goal.** The gateway finds the public keys of the token issuer through its metadata. It reads them again each hour, and it reads them immediately for an unknown key identifier.
+**Goal.** The gateway finds the public keys of the token issuer through its metadata. It reads them again at least every hour, and it reads them immediately for an unknown key identifier.
 
 **Steps**
 1. Create `src/auth/issuer.ts` with `IssuerKeys` and `createIssuerKeys`. The client keeps the address of the issuer, the time of the last read and the keys by identifier.
 2. `refresh` reads `<issuer>/.well-known/oauth-authorization-server` and takes the `jwks_uri` of the document. If that document is absent, it reads `<issuer>/.well-known/openid-configuration` and takes the `jwks_uri` of that document.
 3. `refresh` then reads the keys of the `jwks_uri` and keeps them by `kid`. The result is a success, `failure("unreadable", "The metadata of the token issuer cannot be read.")` or `unknown("network", "The token issuer did not answer.")`.
 4. `keys(kid)` reads the keys again if the last read is older than one hour, or if the identifier is unknown and the last read is older than one minute. It gives the keys of the identifier, or `failure("unreadable", "The metadata of the token issuer cannot be read.")`.
-5. `readable()` tells whether the last read of the metadata succeeded. The client starts with no key and with `readable()` false.
+5. `readable()` tells whether the last read of the metadata succeeded. The client starts with no key and with `readable()` false. `sweep` calls `refresh` when the last successful read is older than one hour, or when the last read failed and the last attempt is older than one minute.
 6. Create `tests/issuer.ts` with `TestKey`, `TestIssuer`, `createTestKey` and `startTestIssuer`. The issuer serves the metadata, the OpenID Connect document and the keys, and `token` signs a token with the key of the test.
 7. `createTestKey` generates an Ed25519 key pair, and `thumbprint` is the RFC 7638 thumbprint of the public key. `token` puts the header type `at+jwt`, the `kid` of the key and the claims `iss`, `aud`, `sub`, `iat`, `nbf`, `exp`, `scope` and `cnf` with the `jkt` of the thumbprint of the key. Without a key it signs with the first key of the issuer and puts no `cnf` claim.
 
@@ -308,7 +313,7 @@ Expected: `8 pass`, `0 fail`; exit code 0
 | `CON-42: the JWKS address comes from the authorization server metadata` | `tests/issuer.test.ts` | A test issuer that serves the metadata with the `jwks_uri` `/keys.json` gives the key of its identifier after `refresh()`. |
 | `CON-43: the OpenID Connect document is the fallback` | same | A test issuer without the metadata document and with the OpenID Connect document gives the key of its identifier after `refresh()`. |
 | `CON-44: unreadable metadata gives a failure` | same | An issuer that answers 404 for both documents gives `failure("unreadable", "The metadata of the token issuer cannot be read.")`, and `readable()` is false. |
-| `CON-33 OPS-12: the keys are read again after an hour` | same | With a manual clock, the client reads `/keys.json` one time at the start and one more time after the clock advances 3600 seconds. |
+| `CON-33 OPS-12: the keys are read again after an hour` | same | With a manual clock, the client reads `/keys.json` one time at the start. After the clock advances 3600 seconds and `sweep` runs, it reads the file one more time, and `keys` finds the rotated key of the issuer. |
 | `CON-34: an unknown key identifier reads the keys again` | same | A second key added to the issuer is found by `keys` with its identifier, although the last read is one minute old. |
 
 **Acceptance**
@@ -335,7 +340,10 @@ Expected: `5 pass`, `0 fail`; exit code 0
 - Gives:
   - `TokenClaims` in `src/auth/tokens.ts`: `interface TokenClaims { subject: string; audience: string; scopes: string[]; expiresAt: number; notBefore: number; jkt: string }`
   - `verifyToken` in `src/auth/tokens.ts`: `verifyToken(token: string, config: Config, keys: IssuerKeys, clock: Clock): Promise<Outcome<TokenClaims>>`
-- Uses: none
+- Uses:
+  - `Clock` in `src/clock.ts`: `interface Clock { now(): number }` (M1-S1-T01)
+  - `Config` in `src/config.ts`: `interface Config // every setting of the gateway with its default` (M1-S1-T02)
+  - `IssuerKeys` in `src/auth/issuer.ts`: `interface IssuerKeys { keys(kid: string): Promise<Outcome<CryptoKey[]>>; refresh(): Promise<Outcome<void>>; sweep(): Promise<void>; readable(): boolean }` (M1-S1-T06)
 
 **Goal.** The gateway checks the type, the algorithm, the signature, the issuer, the audience, the scope and the lifetime of a connection token. It checks the validity times and the `cnf` claim, and it refuses every token without a configured issuer.
 
@@ -377,7 +385,7 @@ Expected: `8 pass`, `0 fail`; exit code 0
 ### M1-S1-T08 Verify the proof of possession
 
 - Size: medium
-- Depends on: M1-S1-T07
+- Depends on: M1-S1-T05, M1-S1-T07
 - Implements: CON-41, CON-46, CON-47, CON-48, CON-49, CON-54
 - Read: docs/specs/connection/connection.md section 4.4 "The proof of possession"
 - Files: create `src/auth/dpop.ts`; create `src/auth/request.ts`; create `tests/dpop.test.ts`
@@ -389,7 +397,12 @@ Expected: `8 pass`, `0 fail`; exit code 0
   - `AuthDeps` in `src/auth/request.ts`: `interface AuthDeps { config: Config; keys: IssuerKeys; clock: Clock; nonces: NonceStore }`
   - `authenticateRequest` in `src/auth/request.ts`: `authenticateRequest(request: Request, context: RequestContext, deps: AuthDeps): Promise<Outcome<TokenClaims>>`
   - `authStatus` in `src/auth/request.ts`: `authStatus(reason: string): 401 | 403`
-- Uses: none
+- Uses:
+  - `Clock` in `src/clock.ts`: `interface Clock { now(): number }` (M1-S1-T01)
+  - `Config` in `src/config.ts`: `interface Config // every setting of the gateway with its default` (M1-S1-T02)
+  - `IssuerKeys` in `src/auth/issuer.ts`: `interface IssuerKeys { keys(kid: string): Promise<Outcome<CryptoKey[]>>; refresh(): Promise<Outcome<void>>; sweep(): Promise<void>; readable(): boolean }` (M1-S1-T06)
+  - `RequestContext` in `src/http/router.ts`: `interface RequestContext { params: Record<string, string>; address: string; secure: boolean }` (M1-S1-T05)
+  - `TokenClaims` in `src/auth/tokens.ts`: `interface TokenClaims { subject: string; audience: string; scopes: string[]; expiresAt: number; notBefore: number; jkt: string }` (M1-S1-T07)
 
 **Goal.** Every connection token is bound to a key and needs a fresh proof of possession for the same key and the same request. Every HTTP route can use one function for that check.
 
@@ -401,14 +414,14 @@ Expected: `8 pass`, `0 fail`; exit code 0
 5. A valid proof gives the public key of the proof. The caller compares its thumbprint with the `jkt` of the connection token.
 6. Create `src/auth/request.ts` with `AuthDeps`, `authenticateRequest` and `authStatus`. The function reads the token from the header `Authorization: Bearer`, verifies it and gives `failure("absent", "The request has no connection token.")` without that header.
 7. `authenticateRequest` reads the `DPoP` header and verifies the proof for the method and the URL of the request. A missing or invalid proof gives `failure("proof", "The request has no valid proof of possession.")`.
-8. The thumbprint of the key of the proof must equal the `jkt` of the token, or the result is `failure("binding", "The proof of possession does not match the connection token.")`. `authStatus` gives 403 for that reason and 401 for every other reason.
+8. The thumbprint of the key of the proof must equal the `jkt` of the token, or the result is `failure("binding", "The proof of possession does not match the connection token.")`. `authStatus` gives 401 for that reason, because the request has no valid proof of possession.
 
 **Tests**
 
 | Test name | File | Asserts |
 | --- | --- | --- |
-| `CON-46: a proof with another key is refused` | `tests/dpop.test.ts` | A proof signed with a key whose thumbprint differs from the `jkt` of the token gives the reason `binding`. |
-| `CON-47: a proof for another method or URL is refused` | same | A proof with `htm` `POST` for a `GET` request, and a proof with the `htu` of another path, give the reason `claim`. |
+| `CON-46: a proof with another key is refused` | `tests/dpop.test.ts` | A proof signed with a key whose thumbprint differs from the `jkt` of the token gives the reason `binding`, and `authStatus` gives 401 for it. |
+| `CON-47: a proof for another method, URL or token is refused` | same | A proof with `htm` `POST` for a `GET` request, a proof with the `htu` of another path, and a proof whose `ath` is the hash of another token, give the reason `claim`. |
 | `CON-47: an old proof is refused` | same | With a manual clock, a proof whose `iat` is 61 seconds old gives the reason `claim`. |
 | `CON-48: a proof that was used before is refused` | same | The same proof sent two times gives the reason `replay` for the second request. |
 | `CON-41: a changed proof is refused` | same | A proof whose payload was changed after the signature gives the reason `signature`. |
@@ -441,7 +454,10 @@ Expected: `7 pass`, `0 fail`; exit code 0
   - `verifyOperatorRequest` in `src/auth/operator.ts`: `verifyOperatorRequest(request: Request, config: Config, clock: Clock, nonces: NonceStore): Promise<Outcome<string>>`
   - `TestOperator` in `tests/operator.ts`: `interface TestOperator { keyId: string; publicKey: string; privateKey: CryptoKey; sign(request: Request, body: Uint8Array, created?: number, nonce?: string): Promise<Request> }`
   - `createTestOperator` in `tests/operator.ts`: `createTestOperator(): Promise<TestOperator>`
-- Uses: none
+- Uses:
+  - `Clock` in `src/clock.ts`: `interface Clock { now(): number }` (M1-S1-T01)
+  - `Config` in `src/config.ts`: `interface Config // every setting of the gateway with its default` (M1-S1-T02)
+  - `NonceStore` in `src/auth/dpop.ts`: `interface NonceStore { use(jti: string, seconds: number): boolean; sweep(): void }` (M1-S1-T08)
 
 **Goal.** An operator signs each request over its method, its target, its authority and the digest of its body. The gateway accepts a signature that is fresh and new, and refuses every other one.
 
@@ -491,8 +507,14 @@ Expected: `6 pass`, `0 fail`; exit code 0
   - `revocationRoutes` in `src/auth/revocation.ts`: `revocationRoutes(revocations: Revocations, verifyOperator: (request: Request) => Promise<Outcome<string>>): Route[]`
   - `AuthDeps` in `src/auth/request.ts`: `interface AuthDeps { config: Config; keys: IssuerKeys; clock: Clock; nonces: NonceStore; revocations: Revocations }`
 - Uses:
-  - `authStatus` in `src/auth/request.ts`: `authStatus(reason: string): 401 | 403` (M1-S1-T08)
   - `authenticateRequest` in `src/auth/request.ts`: `authenticateRequest(request: Request, context: RequestContext, deps: AuthDeps): Promise<Outcome<TokenClaims>>` (M1-S1-T08)
+  - `authStatus` in `src/auth/request.ts`: `authStatus(reason: string): 401 | 403` (M1-S1-T08)
+  - `Clock` in `src/clock.ts`: `interface Clock { now(): number }` (M1-S1-T01)
+  - `Config` in `src/config.ts`: `interface Config // every setting of the gateway with its default` (M1-S1-T02)
+  - `IssuerKeys` in `src/auth/issuer.ts`: `interface IssuerKeys { keys(kid: string): Promise<Outcome<CryptoKey[]>>; refresh(): Promise<Outcome<void>>; sweep(): Promise<void>; readable(): boolean }` (M1-S1-T06)
+  - `NonceStore` in `src/auth/dpop.ts`: `interface NonceStore { use(jti: string, seconds: number): boolean; sweep(): void }` (M1-S1-T08)
+  - `Route` in `src/http/router.ts`: `interface Route { method: string; path: string; handler: Handler }` (M1-S1-T05)
+  - `Store` in `src/store/store.ts`: `interface Store { put<T>(collection: string, key: string, value: T): Promise<void>; get<T>(collection: string, key: string): Promise<T | undefined>; list<T>(collection: string): Promise<T[]>; delete(collection: string, key: string): Promise<void>; close(): Promise<void> }` (M1-S1-T04)
 
 **Goal.** An operator revokes an account with a signed request, and the revocation stays in the data directory until an operator removes it. A connection token of a revoked account is refused.
 
@@ -500,7 +522,7 @@ Expected: `6 pass`, `0 fail`; exit code 0
 1. Create `src/auth/revocation.ts` with `Revocations`, `createRevocations` and `revocationRoutes`. The records are in the collection `revocations` of the store, so a restart keeps them.
 2. `revocationRoutes` gives the routes `POST /v1/accounts/{account}/revocation` and `DELETE /v1/accounts/{account}/revocation`. Each route verifies the operator request first, and an invalid signature gives status 401.
 3. The `POST` route calls `revocations.revoke(account)`, writes the audit event `account_revoked` and answers status 204. The `DELETE` route calls `revocations.remove(account)` and answers status 204.
-4. Change `src/auth/request.ts`: `AuthDeps` gets the field `revocations`, and `authenticateRequest` gives `failure("revoked", "The account of the connection token is revoked.")` when the subject of the token is revoked. `authStatus` gives 403 for that reason.
+4. Change `src/auth/request.ts`: `AuthDeps` gets the field `revocations`, and `authenticateRequest` gives `failure("revoked", "The account of the connection token is revoked.")` when the subject of the token is revoked. `authStatus` gives 403 for the reason `revoked` and 401 for every other reason.
 5. The test builds a router with the revocation routes and the route `GET /test/whoami`, which answers the subject of the connection token with status 200, or the status of `authStatus` for a failure.
 
 **Tests**
@@ -539,7 +561,9 @@ Expected: `4 pass`, `0 fail`; exit code 0
   - `createMetrics` in `src/ops/metrics.ts`: `createMetrics(): Metrics`
   - `Health` in `src/ops/health.ts`: `interface Health { setState(state: "starting" | "ready" | "stopping"): void; state(): string; routes(issuerKeys: IssuerKeys): Route[] }`
   - `createHealth` in `src/ops/health.ts`: `createHealth(): Health`
-- Uses: none
+- Uses:
+  - `IssuerKeys` in `src/auth/issuer.ts`: `interface IssuerKeys { keys(kid: string): Promise<Outcome<CryptoKey[]>>; refresh(): Promise<Outcome<void>>; sweep(): Promise<void>; readable(): boolean }` (M1-S1-T06)
+  - `Route` in `src/http/router.ts`: `interface Route { method: string; path: string; handler: Handler }` (M1-S1-T05)
 
 **Goal.** The gateway tells that it is alive, that it is ready for sessions and requests, and how it works. A metric carries no account identifier, no device identifier and no address.
 
@@ -548,7 +572,7 @@ Expected: `4 pass`, `0 fail`; exit code 0
 2. `add` increases a counter and `set` sets a gauge. A name or a label that the registry does not know throws an error, so a wrong name fails a test.
 3. `text` gives the Prometheus text format: one line `# TYPE <name> <type>` for each metric and one line `<name>{<labels>} <value>` for each series. A metric without a series has the value 0 for each label set that the registry knows.
 4. Create `src/ops/health.ts` with `Health` and `createHealth`. The routes are `GET /healthz` with status 200 and the body `{"status":"ok"}`, and `GET /readyz`.
-5. `GET /readyz` answers status 200 and the body `{"status":"ready"}` when the state is `ready` and the metadata of the token issuer is readable. It answers status 503 with the body `{"status":"starting"}`, `{"status":"stopping"}` or `{"status":"issuer_unavailable"}` in the other cases.
+5. The route of `/readyz` calls `issuerKeys.sweep()` and then reads `readable()`. It answers status 200 and the body `{"status":"ready"}` when the state is `ready` and the metadata is readable, and status 503 with the body `{"status":"starting"}`, `{"status":"stopping"}` or `{"status":"issuer_unavailable"}` in the other cases.
 
 **Tests**
 
@@ -589,7 +613,15 @@ Expected: `6 pass`, `0 fail`; exit code 0
   - `ShutdownDeps` in `src/shutdown.ts`: `interface ShutdownDeps { health: Health; inFlight: () => number; stopServer: () => Promise<void>; closeStore: () => Promise<void>; wait?: (ms: number) => Promise<void> }`
   - `createShutdown` in `src/shutdown.ts`: `createShutdown(deps: ShutdownDeps): () => Promise<void>`
   - `main` in `src/main.ts`: `main(): Promise<void>`
-- Uses: none
+- Uses:
+  - `AuthDeps` in `src/auth/request.ts`: `interface AuthDeps { config: Config; keys: IssuerKeys; clock: Clock; nonces: NonceStore; revocations: Revocations }` (M1-S1-T10)
+  - `Clock` in `src/clock.ts`: `interface Clock { now(): number }` (M1-S1-T01)
+  - `Health` in `src/ops/health.ts`: `interface Health { setState(state: "starting" | "ready" | "stopping"): void; state(): string; routes(issuerKeys: IssuerKeys): Route[] }` (M1-S1-T11)
+  - `Metrics` in `src/ops/metrics.ts`: `interface Metrics { add(name: string, labels?: Record<string, string>, value?: number): void; set(name: string, labels?: Record<string, string>, value?: number): void; text(): string }` (M1-S1-T11)
+  - `Revocations` in `src/auth/revocation.ts`: `interface Revocations { revoke(account: string): Promise<void>; remove(account: string): Promise<void>; isRevoked(account: string): Promise<boolean>; list(): Promise<string[]> }` (M1-S1-T10)
+  - `Route` in `src/http/router.ts`: `interface Route { method: string; path: string; handler: Handler }` (M1-S1-T05)
+  - `Router` in `src/http/router.ts`: `interface Router { add(route: Route): void; handle(request: Request, context: RequestContext): Promise<Response> }` (M1-S1-T05)
+  - `Store` in `src/store/store.ts`: `interface Store { put<T>(collection: string, key: string, value: T): Promise<void>; get<T>(collection: string, key: string): Promise<T | undefined>; list<T>(collection: string): Promise<T[]>; delete(collection: string, key: string): Promise<void>; close(): Promise<void> }` (M1-S1-T04)
 
 **Goal.** One function starts the whole gateway from its environment, and the gateway finishes the requests that are in flight before it stops. A script shows an accepted request and a refused request.
 
@@ -608,7 +640,7 @@ Expected: `6 pass`, `0 fail`; exit code 0
 | Test name | File | Asserts |
 | --- | --- | --- |
 | `OPS-9: a request in flight finishes before the stop` | `tests/server.test.ts` | With the extra route `GET /test/slow` that answers after 200 ms, a request to that route gets status 200 when `stop()` is called 50 ms after the request starts. |
-| `OPS-9: a missing setting stops the start` | same | Without `DATA_DIR`, `startGateway` gives a failure with the message `The setting DATA_DIR is missing.` |
+| `OPS-9: a missing setting stops the start` | same | Without `DATA_DIR`, `startGateway` gives a failure with the message `Missing or invalid settings: DATA_DIR.` |
 | `OPS-4: a started gateway answers its health paths` | same | A started gateway with a test issuer answers `GET /healthz` and `GET /readyz` with status 200. |
 
 **Acceptance**

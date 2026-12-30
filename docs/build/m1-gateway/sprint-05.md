@@ -40,6 +40,7 @@ Expected: exit code 0; exit code 0
 - Size: medium
 - Depends on: none
 - Implements: PSH-10, PSH-11, PSH-12, PSH-13, SEC-17
+- Secondary: MSG-19
 - Read: docs/specs/push/push-notifications.md section 4.3 "The adapters"; docs/specs/push/push-notifications.md section 4.4 "The push payload"; docs/specs/push/push-notifications.md section 4.5 "The results of a push notification"
 - Files: create `src/push/adapters.ts`; create `src/push/sender.ts`; change `src/server.ts`; create `tests/push-service.ts`; create `tests/push-send.test.ts`
 - Gives:
@@ -53,6 +54,12 @@ Expected: exit code 0; exit code 0
   - `TestPushRequest` in `tests/push-service.ts`: `interface TestPushRequest { path: string; headers: Record<string, string>; body: string }`
   - `startTestPushService` in `tests/push-service.ts`: `startTestPushService(options?: { tls?: boolean; delayMs?: number }): Promise<TestPushService>`
 - Uses:
+  - `Clock` in `src/clock.ts`: `interface Clock { now(): number }` (M1-S1-T01)
+  - `Config` in `src/config.ts`: `interface Config // every setting of the gateway with its default` (M1-S1-T02)
+  - `Device` in `src/devices/devices.ts`: `interface Device { account: string; deviceId: string; platform: "apns" | "fcm" | "webpush" | "none"; token: string; kind: "client" | "notifier"; registeredAt: number; lastSeenAt: number }` (M1-S2-T01)
+  - `Metrics` in `src/ops/metrics.ts`: `interface Metrics { add(name: string, labels?: Record<string, string>, value?: number): void; set(name: string, labels?: Record<string, string>, value?: number): void; text(): string }` (M1-S1-T11)
+  - `PushRequests` in `src/messaging/push-requests.ts`: `interface PushRequests { request(device: Device, message: MessageRecord): void; cancel(messageId: string): void }` (M1-S4-T09)
+  - `Revocations` in `src/auth/revocation.ts`: `interface Revocations { revoke(account: string): Promise<void>; remove(account: string): Promise<void>; isRevoked(account: string): Promise<boolean>; list(): Promise<string[]> }` (M1-S1-T10)
   - `unknown` in `src/result.ts`: `unknown(cause: string, message: string): Unknown` (M1-S1-T01)
 
 **Goal.** The gateway sends a push notification through the adapter of the platform of the device. The payload carries the display text and the position of the message, and never the content of the message.
@@ -61,11 +68,11 @@ Expected: exit code 0; exit code 0
 1. Create `src/push/adapters.ts` with `PushResult`, `PushAdapter` and `createAdapters`. The map holds one adapter for each configured platform: APNs, FCM and Web Push. A platform without credentials has no adapter.
 2. The APNs adapter sends a request to `APNS_HOST` with the bearer token of the key `APNS_KEY_FILE`, the header `apns-topic` with `APNS_BUNDLE_ID`, the header `apns-push-type: alert` and the header `apns-collapse-id` when the collapse identifier is set. The FCM adapter sends a request to the FCM endpoint with a token from `FCM_TOKEN_URL`.
 3. Create `src/push/sender.ts` with `PushPayload`, `PushSender` and `createPushSender`. The payload is a JSON object with the keys `message_id`, `topic`, `sequence` and `text`. It holds no application message and no content of the message.
-4. `request` keeps the newest request for each device and topic, so the gateway sends one push notification for the newest pending message of each device and topic.
-5. `sweep` sends the queued requests through the adapter of the platform of the device. The time to live is the number of whole seconds until the expiry time of the message, and it is never below 0.
+4. `request` keeps the newest request for each device and topic, so the gateway sends one push notification for the newest pending message of each device and topic. `cancel` removes the queued requests of a message.
+5. `sweep` sends the queued requests through the adapter of the platform of the device. It reads the device again and drops a request whose message has expired. The time to live is the number of whole seconds until the expiry time of the message, and it is never below 0.
 6. The connection to a provider verifies the certificate of the provider. A failure of the certificate gives the result `unknown`, and the provider receives nothing.
 7. Create `tests/push-service.ts` with `TestPushRequest`, `TestPushService` and `startTestPushService`. The service records each request and answers with the status that the test sets.
-8. Change `src/server.ts`: it creates the adapters and the sender, and it passes the sender as the push requests of the message publisher and of the events.
+8. Change `src/server.ts`: it creates the adapters and the sender, and it passes the sender as the push requests of the message publisher and of the events. Its sweep calls `sender.sweep()` after the sweep of the messages.
 
 **Tests**
 
@@ -76,6 +83,7 @@ Expected: exit code 0; exit code 0
 | `PSH-12: the payload has no application message` | same | The body of the request does not contain `message-marker-2`. |
 | `PSH-13: one push notification for the newest message of a topic` | same | Two messages of the topic `alerts` for a device without a session make one request, and its `message_id` is the identifier of the second message. |
 | `SEC-17: a provider with a self-signed certificate gets no request` | same | With a test provider that uses a self-signed certificate and a gateway without `PROVIDER_CA_FILE`, the result is `unknown` and the provider records no request. |
+| `MSG-19: an expired message gets no push notification` | same | With a manual clock, a message with a time to live of 1 second to a device without a session makes no request to the test provider after the clock advances 2 seconds and the gateway sweeps. |
 
 **Acceptance**
 
@@ -84,7 +92,7 @@ bun test tests/push-send.test.ts
 bun run check
 ```
 
-Expected: `5 pass`, `0 fail`; exit code 0
+Expected: `6 pass`, `0 fail`; exit code 0
 
 **Done when**
 - [ ] No adapter writes a device token or a provider credential to a log.
@@ -149,7 +157,7 @@ Expected: `5 pass`, `0 fail`; exit code 0
 1. Change `src/push/sender.ts`: a result `sent` ends the request. A `rejected` result with the reason `unregistered` removes the registration of the device and its pending events.
 2. A `rejected` result with the reason `rejected` ends the request, and the gateway sends no push notification again for it.
 3. A result `unknown`, and the reasons `error` and `rate_limited`, are tried again after 1, 2, 4, 8 and 16 seconds. For `rate_limited` the wait time is the time of the `Retry-After` header of the provider when it has one.
-4. After the fifth attempt the gateway stops and records the failure. The metrics `push_attempts_total`, `push_sent_total` and `push_failed_total` count the attempts, the accepted push notifications and the failures by platform.
+4. The first send is the first attempt, and each retry is one more attempt. After the fifth retry the gateway stops and records the failure. The metrics `push_attempts_total`, `push_sent_total` and `push_failed_total` count the attempts, the accepted push notifications and the failures by platform.
 5. A device of a revoked account gets no push notification: the sender checks the revocation before each attempt.
 6. Change `src/server.ts`: the function of a removed device also removes its pending events, and the sender receives the function of the reason `unregistered`.
 
@@ -160,8 +168,8 @@ Expected: `5 pass`, `0 fail`; exit code 0
 | `PSH-14: the reason unregistered removes the device` | `tests/push-retry.test.ts` | A provider that answers with the reason `unregistered` removes the device, and `get` gives `undefined` for it. |
 | `PSH-8: a removed device loses its pending events` | same | After the removal of a device, `pending` gives an empty list for it. |
 | `PSH-15: the reason rejected ends the request` | same | A provider that answers with the reason `rejected` gets one attempt, and no second attempt after the clock advances 60 seconds. |
-| `PSH-16: an unknown result is tried again five times` | same | With a manual clock, a provider that never answers gets attempts after 1, 2, 4, 8 and 16 seconds. |
-| `PSH-17: the gateway stops after five attempts` | same | After the fifth attempt the metric `push_failed_total` for the platform is 1, and no sixth attempt is made. |
+| `PSH-16: an unknown result is tried again five times` | same | With a manual clock, a provider that never answers gets the first attempt at once and one more attempt after 1, 2, 4, 8 and 16 seconds. |
+| `PSH-17: the gateway stops after the sixth attempt` | same | With a manual clock, a provider that answers with the reason `error` gets six push notifications in total after the clock advances 60 seconds, the metric `push_failed_total` for the platform is 1, and no seventh attempt is made. |
 | `PSH-18: the wait time comes from Retry-After` | same | A provider that answers 429 with `Retry-After: 5` gets the next attempt after 5 seconds and not after 1 second. |
 | `PSH-49: a revoked account gets no push notification` | same | After the revocation of `a1`, a message to a device of `a1` makes no request to the provider. |
 
@@ -176,7 +184,7 @@ Expected: `7 pass`, `0 fail`; exit code 0
 
 **Done when**
 - [ ] `src/push/sender.ts` uses no timer of the runtime: the gateway calls `sweep`.
-- [ ] Each attempt runs the check of the endpoint again for a Web Push device.
+- [ ] A retry sends nothing for a message that has expired.
 
 ### M1-S5-T04 Validate a web push subscription
 
@@ -190,7 +198,15 @@ Expected: `7 pass`, `0 fail`; exit code 0
   - `checkSubscription` in `src/push/webpush.ts`: `checkSubscription(value: unknown): Outcome<Subscription>`
   - `checkEndpoint` in `src/push/webpush.ts`: `checkEndpoint(endpoint: string, config: Config, lookup: (host: string) => Promise<string[]>): Promise<Outcome<void>>`
   - `checkVapid` in `src/push/webpush.ts`: `checkVapid(config: Config): Outcome<void>`
-- Uses: none
+  - `DeviceChecks` in `src/devices/routes.ts`: `interface DeviceChecks { subscription(value: unknown): Outcome<unknown>; endpoint(endpoint: string): Promise<Outcome<void>> }`
+  - `deviceRoutes` in `src/devices/routes.ts`: `deviceRoutes(devices: Devices, deps: AuthDeps, keyPackages: KeyPackages, checks: DeviceChecks, onRemoved: (member: MemberRef) => Promise<void>): Route[]`
+- Uses:
+  - `AuthDeps` in `src/auth/request.ts`: `interface AuthDeps { config: Config; keys: IssuerKeys; clock: Clock; nonces: NonceStore; revocations: Revocations }` (M1-S1-T10)
+  - `Config` in `src/config.ts`: `interface Config // every setting of the gateway with its default` (M1-S1-T02)
+  - `Devices` in `src/devices/devices.ts`: `interface Devices extends DeviceReader { register(account: string, input: RegisterInput): Promise<Outcome<RegisterResult>>; remove(account: string, deviceId: string): Promise<boolean>; touch(account: string, deviceId: string): Promise<void> }` (M1-S2-T01)
+  - `KeyPackages` in `src/mls/key-packages.ts`: `interface KeyPackages extends KeyPackagePool, KeyPackageDirectory { available(member: MemberRef): Promise<StoredKeyPackage[]> }` (M1-S3-T02)
+  - `MemberRef` in `src/session/sessions.ts`: `type MemberRef = { kind: "device"; account: string; deviceId: string } | { kind: "service"; service: string }` (M1-S2-T04)
+  - `Route` in `src/http/router.ts`: `interface Route { method: string; path: string; handler: Handler }` (M1-S1-T05)
 
 **Goal.** The gateway checks a web push subscription when a device registers: the keys, the scheme, the host and the addresses of the host. It checks its VAPID settings at start.
 
@@ -199,9 +215,10 @@ Expected: `7 pass`, `0 fail`; exit code 0
 2. The subscription can carry the key `expirationTime`, and the gateway ignores it. The device token of a web push device is the `endpoint` and the `keys` object of the subscription.
 3. The endpoint must have the scheme `https`, and its host must be a name and not an IP address. Otherwise the result is `failure("endpoint", "The endpoint of the web push subscription is not permitted.")`.
 4. `checkEndpoint` resolves the host and refuses an address that is private, loopback or link-local. The host must be in `WEBPUSH_ENDPOINT_ALLOWLIST`, where an entry is a host name or a pattern that starts with `*.`.
-5. `checkVapid` checks the subject, the public key and the private key: `failure("vapid", "The setting VAPID_SUBJECT is not valid.")` for the first setting that is not valid. The gateway stops at start when the check fails.
-6. Change `src/devices/routes.ts`: a registration with the platform `webpush` checks the subscription and the endpoint through the checks of the device, and stores the endpoint and the keys as the token. An invalid subscription gets status 400.
-7. Change `src/server.ts`: it runs `checkVapid` at start and passes the check of the subscription to the device routes.
+5. `checkVapid` checks the three settings in this order and gives `failure("vapid", "The setting VAPID_SUBJECT is not valid.")` for the first setting that is not valid. The gateway stops at start when the check fails.
+6. The subject is an `https` or `mailto` URL with a host other than `localhost`. The public key is base64url without padding and decodes to 65 bytes. The private key is base64url without padding and decodes to 32 bytes.
+7. Change `src/devices/routes.ts`: `deviceRoutes` takes the checks of a device as a new parameter. A registration with the platform `webpush` checks the subscription and the endpoint through them, and stores the endpoint and the keys as the token. An invalid subscription gets status 400.
+8. Change `src/server.ts`: it runs `checkVapid` at start and passes the checks of a device to the device routes.
 
 **Tests**
 
@@ -212,7 +229,7 @@ Expected: `7 pass`, `0 fail`; exit code 0
 | `PSH-30: the token is the endpoint and the keys` | same | The stored token of a Web Push device has the `endpoint` and the `keys` of the subscription. |
 | `PSH-31: a plain endpoint gets 400` | same | A subscription whose endpoint has the scheme `http` gets status 400. |
 | `PSH-32: an endpoint with an IP address gets 400` | same | A subscription whose endpoint host is `203.0.113.7` gets status 400. |
-| `PSH-40: an invalid VAPID setting stops the start` | same | A gateway with `VAPID_SUBJECT=https://localhost` does not start, and the message names the setting. |
+| `PSH-40: an invalid VAPID setting stops the start` | same | A gateway with `VAPID_SUBJECT=https://localhost`, with a VAPID public key of 64 bytes, with a VAPID public key of 65 bytes that ends with `=`, and with a VAPID private key of 31 bytes does not start, and the message names the setting. |
 
 **Acceptance**
 
@@ -238,6 +255,13 @@ Expected: `6 pass`, `0 fail`; exit code 0
   - `createPushSender` in `src/push/sender.ts`: `createPushSender(adapters: Map<string, PushAdapter>, revocations: Revocations, clock: Clock, config: Config, metrics: Metrics, onUnregistered: (device: Device) => Promise<void>, checkEndpoint: (endpoint: string) => Promise<Outcome<void>>): PushSender`
 - Uses:
   - `checkEndpoint` in `src/push/webpush.ts`: `checkEndpoint(endpoint: string, config: Config, lookup: (host: string) => Promise<string[]>): Promise<Outcome<void>>` (M1-S5-T04)
+  - `Clock` in `src/clock.ts`: `interface Clock { now(): number }` (M1-S1-T01)
+  - `Config` in `src/config.ts`: `interface Config // every setting of the gateway with its default` (M1-S1-T02)
+  - `Device` in `src/devices/devices.ts`: `interface Device { account: string; deviceId: string; platform: "apns" | "fcm" | "webpush" | "none"; token: string; kind: "client" | "notifier"; registeredAt: number; lastSeenAt: number }` (M1-S2-T01)
+  - `Metrics` in `src/ops/metrics.ts`: `interface Metrics { add(name: string, labels?: Record<string, string>, value?: number): void; set(name: string, labels?: Record<string, string>, value?: number): void; text(): string }` (M1-S1-T11)
+  - `PushAdapter` in `src/push/adapters.ts`: `interface PushAdapter { platform: string; send(device: Device, payload: PushPayload, ttlSeconds: number, collapse: string | null): Promise<PushResult> }` (M1-S5-T01)
+  - `PushSender` in `src/push/sender.ts`: `interface PushSender extends PushRequests { pending(): number; sweep(): Promise<void> }` (M1-S5-T01)
+  - `Revocations` in `src/auth/revocation.ts`: `interface Revocations { revoke(account: string): Promise<void>; remove(account: string): Promise<void>; isRevoked(account: string): Promise<boolean>; list(): Promise<string[]> }` (M1-S1-T10)
   - `unknown` in `src/result.ts`: `unknown(cause: string, message: string): Unknown` (M1-S1-T01)
 
 **Goal.** The endpoint of a web push device comes from the client, so the gateway checks it again before each send. A failed check sends no request and records an unknown result.
@@ -281,13 +305,15 @@ Expected: `4 pass`, `0 fail`; exit code 0
   - `createWebPushAdapter` in `src/push/webpush.ts`: `createWebPushAdapter(config: Config, check: (endpoint: string) => Promise<Outcome<void>>): PushAdapter`
   - `createAdapters` in `src/push/adapters.ts`: `createAdapters(config: Config, fetchFn: typeof fetch, check: (endpoint: string) => Promise<Outcome<void>>): Map<string, PushAdapter>`
 - Uses:
+  - `Config` in `src/config.ts`: `interface Config // every setting of the gateway with its default` (M1-S1-T02)
+  - `PushAdapter` in `src/push/adapters.ts`: `interface PushAdapter { platform: string; send(device: Device, payload: PushPayload, ttlSeconds: number, collapse: string | null): Promise<PushResult> }` (M1-S5-T01)
   - `unknown` in `src/result.ts`: `unknown(cause: string, message: string): Unknown` (M1-S1-T01)
 
 **Goal.** The Web Push adapter sends each notification with the `web-push` package, which encrypts the payload with the keys of the subscription and signs the request. The gateway classifies the answer of the provider.
 
 **Steps**
 1. Change `src/push/webpush.ts`: add `createWebPushAdapter`. The adapter sends every push notification with the `web-push` package, which encrypts the payload with the keys of the subscription and signs the request with the VAPID private key.
-2. The payload is at most 3993 bytes before the encryption. A larger payload gives the result `rejected` with the reason `rejected` and no request.
+2. The payload is at most `MAX_PUSH_PAYLOAD_BYTES` bytes before the encryption. A larger payload gives the result `rejected` with the reason `rejected` and no request.
 3. The adapter gives the package the time to live as the `TTL` header, the urgency `high` as the `Urgency` header, and the collapse identifier as the `Topic` header.
 4. A request that is inactive for `PUSH_TIMEOUT_SECONDS` seconds ends, and the adapter records the result `unknown`.
 5. Change `src/push/adapters.ts`: the Web Push adapter classifies the answer of the provider like table 2 of the push specification. The statuses 404 and 410 give `unregistered`, 429 gives `rate_limited`, 400, 401, 403, 405 and 413 give `rejected`, 500 to 599 give `error`, and another status gives `rejected`.
@@ -299,11 +325,11 @@ Expected: `4 pass`, `0 fail`; exit code 0
 | --- | --- | --- |
 | `PSH-21 PSH-35: the request is encrypted and signed` | `tests/webpush-send.test.ts` | The test push service receives a body that is not the payload, the header `Content-Encoding: aes128gcm` and an `Authorization` header that starts with `vapid t=`. |
 | `PSH-36: a payload above 3993 bytes is refused` | same | A payload of 3994 bytes gives the result `rejected`, and the test push service records no request. |
-| `PSH-37: the TTL header is the time until the expiry` | same | A message that expires in 60 seconds gives the header `TTL: 60`, and an expired message gives `TTL: 0`. |
+| `PSH-37: the TTL header is the time until the expiry` | same | A message that expires in 60 seconds gives the header `TTL: 60`, and a message that expires in half a second gives the header `TTL: 0`. |
 | `PSH-38: the Urgency header is high` | same | The request has the header `Urgency: high`. |
 | `PSH-39: an inactive request ends after 10 seconds` | same | A test push service that does not answer gives the result `unknown` after 10 seconds. |
-| `PSH-43: the answer 410 gives unregistered` | same | A provider that answers 410 gives the result `rejected` with the reason `unregistered`. |
-| `PSH-43: the answer 503 gives error` | same | A provider that answers 503 gives the result `rejected` with the reason `error`. |
+| `PSH-43: the answers 404, 410, 429 and 5xx give their reason` | same | A provider that answers 404 or 410 gives the result `rejected` with the reason `unregistered`, 429 gives `rate_limited`, and 500 or 503 gives `error`. |
+| `PSH-43: the other answers give sent, rejected or unknown` | same | A provider that answers 201 gives the result `sent`, a provider that answers 301, 400, 401, 403, 405 or 413 gives `rejected` with the reason `rejected`, and a stopped provider gives `unknown`. |
 | `PSH-44: the wait time comes from Retry-After` | same | A provider that answers 429 with `Retry-After: 5` gives a result with `retryAfter` set to 5. |
 
 **Acceptance**
@@ -365,7 +391,9 @@ None.
 
 ## Not by test
 
-None.
+| Requirement | How it is verified |
+| --- | --- |
+| PSH-21 | A person sends a Web Push notification to a real browser subscription and sees it on the device. |
 
 ## Sprint check
 

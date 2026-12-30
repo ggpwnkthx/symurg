@@ -22,8 +22,8 @@ This specification includes:
 
 This specification does not include:
 
-- the handshake, the heartbeat and the close codes. Connection has them: CON-1 to CON-52.
-- the groups, the commits and the application messages. End-to-end encryption has them: ENC-1 to ENC-90.
+- the handshake, the heartbeat and the close codes. Connection has them: CON-1 to CON-54.
+- the groups, the commits and the application messages. End-to-end encryption has them: ENC-2 to ENC-90.
 - the registration of a device and the push payload. Push notifications has them: PSH-1 to PSH-49.
 - the rules for logs and secrets. Security controls has them: SEC-1 to SEC-36.
 
@@ -43,6 +43,7 @@ This specification does not include:
 | device group | A device group is the group of the client devices of one account. |
 | display text | A display text is the short clear text that a sender can give for a message so that a push notification shows it. |
 | epoch | An epoch is the version of the keys of a group between two commits. |
+| event number | An event number is the number that orders the group events of one group. |
 | frame | A frame is one unit of data that a session carries in one direction. |
 | gateway | The gateway is the server process that accepts sessions and HTTP requests. |
 | grant | A grant is the permission that lets a sender send messages to an account. |
@@ -55,7 +56,7 @@ This specification does not include:
 | pending event | A pending event is a group event that waits in the queue until its member sends a receipt or the gateway removes it. |
 | publish policy | The publish policy is the configured rules that tell which service may publish to which account and topic. |
 | publisher | A publisher is anything that sends a notification on a channel that it has permission to publish to. |
-| push notification | A push notification is the notice that a provider shows on a device that has no active session. |
+| push notification | A push notification is the notice that a provider shows on a device. |
 | queue | The queue is the store of pending events, with one list for each member. |
 | rate limit | A rate limit is the maximum number of operations in a time window. |
 | receipt | A receipt is the frame that a member sends after it processes a group event. |
@@ -64,7 +65,7 @@ This specification does not include:
 | sequence number | A sequence number is the number that orders the messages of one group and topic. |
 | service | A service is a server-side sender that publishes notifications to accounts under the publish policy. |
 | service group | A service group is the group of the client devices of one account and one service. |
-| session | A session is the WebSocket connection of one member, from authentication to its close. |
+| session | A session is the WebSocket connection of one member, from its upgrade to its close. |
 | topic | A topic is the name that separates the messages of a group into streams. |
 | topic settings | Topic settings are the lifetime that an operator sets for one account and topic. |
 
@@ -101,6 +102,8 @@ A member sends a message with a `publish` frame on its open session.
 The frame has the same keys and the key `id` for the request identifier.
 The gateway applies the same checks to both, and the sender of a `publish` frame is the member of the session.
 
+In a publish request and in a `publish` frame, the value of `message` is the base64url text of the application message.
+
 ### 4.3 The publish policy
 
 The publish policy is a list of rules for services.
@@ -119,7 +122,7 @@ An account permits a service if the publish policy has a rule for the service an
 An account also permits a service that has sent a message to the account.
 Thus a reply is always possible, and anything with a permission can respond.
 An account sets a grant with an HTTP `PUT` request to the path `/v1/accounts/{account}/grants/{sender}`.
-The request carries the connection token of the account or an operator credential in the `Authorization` header.
+The request carries the connection token of the account or the key identifier of an operator credential in the `Authorization` header.
 The account removes a grant with an HTTP `DELETE` request to the same path.
 The account reads its grants with an HTTP `GET` request to the path `/v1/accounts/{account}/grants`.
 Table 2 gives the states of a grant.
@@ -139,7 +142,7 @@ When the gateway accepts a message from an account to another account, it sets t
 
 Topic settings are the lifetime of one account and topic.
 An operator sets them with an HTTP `PUT` request to the path `/v1/accounts/{account}/topics/{topic}`.
-The request carries the operator credential in the `Authorization` header.
+The request carries the key identifier of the operator credential in the `Authorization` header.
 The body is a JSON object with the key `ttl_seconds`.
 The account reads the settings of its topics with an HTTP `GET` request to the same path and its connection token.
 The default lifetime is 24 hours.
@@ -169,11 +172,15 @@ Thus each member receives every message at least one time, in the order of the e
 ### 4.8 Delivery and receipts
 
 The gateway sends the pending events of a member on its open session, in the order of the event numbers of each group.
-The member processes an event and then sends a receipt with the group identifier and the event number.
+The member processes an event and then sends a `receipt` frame with the keys `group_id` and `number`.
 The gateway then removes the pending event of that member from the queue.
 At most 32 events without a receipt are in flight on one session.
 If a receipt does not arrive in 30 seconds, the gateway sends the event again.
 Thus a member can receive one event more than one time, and it processes the event only one time.
+
+The key `kind` of an `event` frame is `message`, `commit` or `welcome`.
+An `event` frame of a commit or a welcome carries the commit or the welcome in the key `payload`.
+An `event` frame of a message carries the base64url text of the application message in the key `message`.
 
 ### 4.9 Sequence numbers
 
@@ -186,6 +193,7 @@ A gap in the sequence numbers of a topic shows a message that the queue no longe
 A device without an open session cannot receive a message on a session.
 The gateway then requests a push notification for the message.
 The gateway also requests a push notification if a receipt does not arrive in 30 seconds.
+A device of the platform `none` receives no push notification.
 Refer to PSH-10 to PSH-18 of Push notifications for the sending of the push notification.
 
 ### 4.11 Idempotency
@@ -193,13 +201,14 @@ Refer to PSH-10 to PSH-18 of Push notifications for the sending of the push noti
 A sender can repeat a message after a network error.
 The idempotency key makes the repeated message give the same message.
 The gateway keeps each idempotency key of a sender for 1 hour.
+The record of a key holds a digest of the application message and no copy of the message.
 An idempotency key is a string of 1 to 128 printable characters.
 
 ### 4.12 The answers to a member
 
 The gateway answers an accepted `publish` frame with a `published` frame.
 The `published` frame carries the request identifier, the message identifier and the sequence number.
-The gateway answers a rejected `publish` frame with an `error` frame, and the session stays open.
+The gateway answers a rejected `publish` frame with an `error` frame, and the session stays open unless CON-22 of Connection closes it.
 The `error` frame carries the request identifier, a code and the status of the failed check.
 Table 4 gives the codes of an error frame.
 
@@ -210,12 +219,16 @@ Table 4: The codes of an error frame
 | `bad_request` | 400 | The frame or the message is not valid. |
 | `unauthorized` | 401 | The connection token is absent or not valid. |
 | `forbidden` | 403 | The sender has no permission, or the member is not in the group. |
-| `not_found` | 404 | The recipient has no device, or the group does not exist. |
+| `not_found` | 404 | The recipient has no device. |
 | `conflict` | 409 | The idempotency key, the epoch or the group is in conflict. |
 | `too_large` | 413 | The application message or the body is too large. |
 | `rate_limited` | 429 | The sender or the recipient exceeds a rate limit. |
 
 A publish request that a member sends over HTTP gets the same status for the same check.
+
+For an account, the member of a publish request over HTTP is a client device of the account of the connection token.
+The gateway finds the device whose key package has the signature key of the `cnf.jkt` claim of the token.
+A token whose `cnf.jkt` names no device of its account gets status 403.
 
 ## 5. Requirements
 
@@ -228,7 +241,7 @@ A publish request that a member sends over HTTP gets the same status for the sam
 - **MSG-5** The gateway must answer a publish request with status 400 if the recipient identifier or the topic has an invalid format.
 - **MSG-7** The gateway must answer a publish request with status 400 if the time to live exceeds the lifetime of the topic.
 - **MSG-8** The gateway must answer a publish request with status 404 if the recipient is an account without a registered device.
-- **MSG-9** The gateway must answer a valid publish request with status 202 and the identifier and the sequence number.
+- **MSG-9** The gateway must answer a valid publish request with status 202 and the keys `message_id` and `sequence`.
 - **MSG-10** The gateway must assign a unique identifier to every message.
 - **MSG-45** The gateway must answer a publish request with status 400 if the channel is not `device`, `service` or `conversation`.
 - **MSG-61** The gateway must give each message an identifier that is a UUID of version 7.
@@ -242,7 +255,7 @@ The number MSG-6 is out of use.
 - **MSG-48** The gateway must reject a device message on the channel `service` if the account does not permit the recipient service.
 - **MSG-49** The gateway must reject a device message on the channel `conversation` if the recipient has no grant for its account.
 - **MSG-50** The gateway must answer a publish request with status 403 if the sender has no permission for the recipient.
-- **MSG-51** The gateway must find the group of a message from its channel, its sender and its recipient.
+- **MSG-51** The gateway must find the unbroken group for the channel, the sender and the recipient of a message.
 - **MSG-52** The gateway must answer with status 409 if no group exists for the channel, the sender and the recipient.
 - **MSG-53** The gateway must reject a message whose sender is not a member of the group of the message.
 - **MSG-54** The gateway must reject a message whose epoch is not the current epoch of the group of the message.
@@ -286,10 +299,10 @@ The number MSG-6 is out of use.
 
 ### Delivery on a session
 
-- **MSG-20** The gateway must send the pending events of a member on its session in the order of the event numbers.
-- **MSG-21** The gateway must send each message in an `event` frame with its identifier, sender, topic, sequence number, message and expiry time.
+- **MSG-20** The gateway must send the pending events of a member on its session in event number order for each group.
+- **MSG-21** The gateway must send each message in an `event` frame with the keys `group_id`, `number`, `kind`, `epoch`, `sender`, `message_id`, `topic`, `sequence`, `message` and `expires_at`, and each commit or welcome with `group_id`, `number`, `kind`, `epoch`, `sender` and `payload`.
 - **MSG-22** The gateway must not send more than 32 events without a receipt on one session.
-- **MSG-23** The member must send a receipt for an event after it processes the event.
+- **MSG-23** The member must send a `receipt` frame with the keys `group_id` and `number` after it processes the event.
 - **MSG-24** When the gateway receives a receipt, it must remove the pending event of that member from the queue.
 - **MSG-25** The gateway must send a pending event again if its receipt does not arrive in 30 seconds.
 - **MSG-26** The gateway must ignore a receipt for an event that is not in the queue for the member.
@@ -301,7 +314,7 @@ The number MSG-6 is out of use.
 
 ### Rate limits of sending
 
-- **MSG-29** The gateway must reject a message when its sender sends more than 120 messages per minute.
+- **MSG-29** The gateway must answer a publish request with status 429 if its sender sends more than 120 publish requests per minute.
 - **MSG-30** The gateway must reject a message when its recipient account receives more than 600 messages per minute.
 
 ### The publish frame of a member
@@ -309,7 +322,7 @@ The number MSG-6 is out of use.
 - **MSG-38** The gateway must use the member of the session as the sender of a `publish` frame.
 - **MSG-39** The gateway must apply the format, lifetime, device, idempotency, group and permission checks to each `publish` frame.
 - **MSG-40** The gateway must answer an accepted `publish` frame with a `published` frame.
-- **MSG-41** The gateway must answer a rejected `publish` frame with an `error` frame and keep the session open.
+- **MSG-41** The gateway must answer a rejected `publish` frame with an `error` frame and keep the session open, unless CON-22 of Connection applies.
 - **MSG-42** The `published` frame must carry the request identifier, the message identifier and the sequence number.
 - **MSG-43** The `error` frame must carry the request identifier, a code and the status of the failed check.
 
@@ -326,8 +339,8 @@ Refer to ENC-74 to ENC-77 of End-to-end encryption for the checks of an applicat
 | MSG-5 | Send a publish request with the topic `Alerts!`. Make sure that the gateway answers with status 400. |
 | MSG-7 | Set the lifetime of topic `alerts` of account `a1` to 1 hour. Send a publish request on topic `alerts` with a time to live of 2 hours. Make sure that the gateway answers with status 400. |
 | MSG-8 | Send a publish request to account `a3`, which has no device. Make sure that the gateway answers with status 404. |
-| MSG-9 | Send a valid publish request to the service group of account `a1`. Make sure that the gateway answers with status 202 and a JSON object with the keys `id` and `sequence`. |
-| MSG-10 | Send two publish requests with different idempotency keys. Make sure that the two answers have different `id` values. |
+| MSG-9 | Send a valid publish request to the service group of account `a1`. Make sure that the gateway answers with status 202 and a JSON object with the keys `message_id` and `sequence`. |
+| MSG-10 | Send two publish requests with different idempotency keys. Make sure that the two answers have different `message_id` values. |
 | MSG-45 | Send a publish request with the channel `room`. Make sure that the gateway answers with status 400. |
 | MSG-61 | Publish a message. Read the identifier of the message. Make sure that the identifier is a UUID of version 7. |
 | MSG-46 | Send a publish request from service `p1` with the channel `device`. Make sure that the gateway answers with status 403. |
@@ -346,9 +359,9 @@ Refer to ENC-74 to ENC-77 of End-to-end encryption for the checks of an applicat
 | MSG-58 | Send a `PUT` request to `/v1/accounts/a1/grants/a2` with a token of account `a1`. Send a `GET` request to `/v1/accounts/a1/grants` with the same token. Make sure that the answer has the grant of `a2` with the state `granted`. |
 | MSG-59 | Send a publish frame from the session of device `d1` of account `a1` to account `a2`, which has granted `a1`. Read the grant of `a1` with the account `a2`. Make sure that the state of the grant is `replied`. |
 | MSG-60 | Send a `create_group` frame for the conversation group of `a1` and `a2` from the session of `d1` of `a1`, where `a2` has no grant for `a1`. Make sure that the gateway answers with an `error` frame with the code `forbidden`. |
-| MSG-11 | Send a publish request with idempotency key `k1`. Send the same request again. Make sure that the second answer has status 202 and the same `id`. |
+| MSG-11 | Send a publish request with idempotency key `k1`. Send the same request again. Make sure that the second answer has status 202 and the same `message_id`. |
 | MSG-12 | Send a publish request with idempotency key `k1`. Send a publish request with idempotency key `k1` and another application message. Make sure that the second answer has status 409. |
-| MSG-13 | Send a publish request with idempotency key `k1`. Advance the clock by 1 hour. Send the same request again. Make sure that the second answer has a new `id`. |
+| MSG-13 | Send a publish request with idempotency key `k1`. Advance the clock by 1 hour. Send the same request again. Make sure that the second answer has a new `message_id`. |
 | MSG-31 | Send a `POST` request to `/v1/accounts/a1/topics/alerts`. Make sure that the gateway answers with status 405. |
 | MSG-32 | Send a `PUT` request to `/v1/accounts/a1/topics/alerts` without an `Authorization` header. Make sure that the gateway answers with status 401. |
 | MSG-33 | Send a signed `PUT` request to `/v1/accounts/a1/topics/alerts` with `ttl_seconds` 604801. Make sure that the gateway answers with status 400. |
@@ -363,18 +376,18 @@ Refer to ENC-74 to ENC-77 of End-to-end encryption for the checks of an applicat
 | MSG-16 | Publish a message to the device group of `a1`. Register device `d3` for `a1` and add it to the group with a commit. Make sure that the queue holds no pending event of the message for `d3`. |
 | MSG-17 | Publish a message with a time to live of 1 hour to the device group of `a1`. Keep the session of device `d1` open and send no receipt. Advance the clock by 30 minutes. Make sure that the queue still holds the event. |
 | MSG-18 | Publish a message with a time to live of 1 second to the device group of `a1` without an open session. Advance the clock by 2 seconds. Make sure that the queue holds no pending event for device `d1`. |
-| MSG-19 | Publish a message with a time to live of 1 second to account `a1` without an open session. Advance the clock by 2 seconds. Make sure that the gateway sends no push notification. |
+| MSG-19 | Hold the adapter of the platform. Publish a message with a time to live of 1 second to account `a1` without an open session. Advance the clock by 2 seconds. Release the adapter. Make sure that the gateway sends no push notification. |
 | MSG-20 | Publish three messages to the device group of `a1`. Open a session for device `d1`. Make sure that the three `event` frames arrive in the order of their event numbers. |
-| MSG-21 | Publish a message to the device group of `a1`. Open a session for device `d1`. Make sure that the `event` frame has the keys `id`, `from`, `topic`, `sequence`, `message` and `expires_at`. |
+| MSG-21 | Publish a message to the device group of `a1` and open a session for device `d1`. Make sure that the `event` frame of the message has the keys `group_id`, `number`, `kind`, `epoch`, `sender`, `message_id`, `topic`, `sequence`, `message` and `expires_at`. Send a commit from `d1` to a group with `d1` and `d2`. Make sure that the `event` frame of the commit has the keys `group_id`, `number`, `kind`, `epoch`, `sender` and `payload`. Send a commit from `d1` that adds `d3`. Make sure that the `event` frame of the welcome has the same keys. |
 | MSG-22 | Publish 40 messages to the device group of `a1`. Open a session for device `d1` and send no receipt. Make sure that the session receives 32 `event` frames. |
-| MSG-23 | Open a session for device `d1`. Receive an `event` frame and process it. Make sure that the member sends a `receipt` frame with the same group and event number. |
+| MSG-23 | Open a session for device `d1`. Receive an `event` frame and process it. Make sure that the member sends a `receipt` frame with the keys `group_id` and `number` of the event. |
 | MSG-24 | Open a session for device `d1`. Receive an `event` frame. Send a `receipt` frame with the same group and event number. Make sure that the queue holds no pending event for device `d1`. |
 | MSG-25 | Open a session for device `d1`. Receive an `event` frame and send no receipt. Advance the clock by 30 seconds. Make sure that the session receives the same `event` frame again. |
 | MSG-26 | Open a session for device `d1`. Send a `receipt` frame for an event that the queue does not hold for `d1`. Make sure that the session stays open. |
 | MSG-27 | Register device `d1` to account `a1` with no open session. Publish a message to the device group of `a1`. Make sure that the gateway sends one push notification to the provider of device `d1`. |
 | MSG-28 | Open a session for device `d1`. Receive an `event` frame and send no receipt. Advance the clock by 30 seconds. Make sure that the gateway sends one push notification to the provider of device `d1`. |
 | MSG-29 | Send 121 publish requests from one member in one minute. Make sure that the last request gets status 429. |
-| MSG-30 | Send 601 publish requests to account `a1` in one minute. Make sure that the last request gets status 429. |
+| MSG-30 | Send 100 publish requests to account `a1` from each of six senders in one minute. Send one more publish request from one of them to `a1`. Make sure that the last request gets status 429. |
 | MSG-38 | Open a session for account `a1`. Send a `publish` frame to account `a2`. Read the stored message. Make sure that the sender of the message is the device of the session. |
 | MSG-39 | Open a session for account `a1`. Send a `publish` frame with the topic `Alerts!`. Make sure that the gateway answers with an `error` frame with the code `bad_request`. |
 | MSG-40 | Open a session for account `a1`. Send a valid `publish` frame. Make sure that the gateway answers with a `published` frame. |

@@ -23,7 +23,7 @@ This specification does not include:
 
 - the registration of a device and the push token. Push notifications has it: PSH-1 to PSH-9.
 - the publish request, the queue and the receipts. Messaging has them: MSG-1 to MSG-63.
-- the handshake and the frames of a session. Connection has them: CON-1 to CON-52.
+- the handshake and the frames of a session. Connection has them: CON-1 to CON-54.
 - the rules for logs and secrets. Security controls has them: SEC-1 to SEC-36.
 - the steps of MLS on a device. No specification includes them.
 - the export of the keys of old epochs between members. No specification includes it.
@@ -35,6 +35,7 @@ This specification does not include:
 | --- | --- |
 | account | An account is the identity that owns devices and receives messages. |
 | application message | An application message is the encrypted message that a member sends in a group. |
+| audit event | An audit event is a record of a security relevant action that holds no secret. |
 | channel | A channel is the kind of group that carries a message: `device`, `service` or `conversation`. |
 | client device | A client device is a device that holds a signature key and can be a member of a group. |
 | commit | A commit is the message that changes the members or the keys of a group. |
@@ -44,6 +45,7 @@ This specification does not include:
 | device | A device is a client installation that is registered to an account. |
 | device group | A device group is the group of the client devices of one account. |
 | epoch | An epoch is the version of the keys of a group between two commits. |
+| event number | An event number is the number that orders the group events of one group. |
 | gateway | The gateway is the server process that accepts sessions and HTTP requests. |
 | group | A group is the set of members that share one set of encryption keys. |
 | group context | A group context is the public state of a group at one epoch. |
@@ -135,6 +137,13 @@ A commit that adds a member comes with a welcome message for each new member.
 The gateway cannot verify the signature of a commit, because it does not hold the ratchet tree.
 The session of the committer proves the identity of the committer, and the members verify the signature.
 
+The gateway answers a commit for a known group with a `commit_result` frame.
+The frame carries the new epoch for an accepted commit and the code of the failed check for a rejected commit.
+The gateway answers a commit for an unknown group, or a malformed `commit` frame, with an `error` frame.
+A malformed `commit` frame is not a JSON object with the keys `commit` and `welcomes`.
+A `commit` frame whose `commit` is not a public MLS commit message is also malformed.
+The gateway answers a malformed `commit` frame with an `error` frame with the code `bad_request`.
+
 ### 4.5 The application messages
 
 An application message is the encrypted message that a member sends in a group.
@@ -142,6 +151,9 @@ The member encrypts it with the keys of the current epoch, and the other members
 The gateway checks the wire format, the group, the epoch and the size of an application message.
 It cannot read the content, because it holds no key of the group.
 The gateway stores an application message and sends it without a change to its bytes.
+
+The gateway measures the size of an application message on its base64url text in the frame.
+Thus the largest application message is 36 KiB of bytes, because base64url text has four characters for three bytes.
 
 ### 4.6 The order of the group events
 
@@ -159,6 +171,8 @@ The members of a group do not always equal the client devices that the group per
 A client device that registers key packages is a pending member of each group that permits it.
 A device that is removed, or that has no session for 30 days, is a pending removal.
 The gateway sends a `group_sync` frame to the members with the pending members and the pending removals.
+The frame has the keys `group_id`, `epoch`, `additions` and `removals`.
+An addition is an object with the keys `account` and `device_id`, and a removal is the number of a leaf.
 A member adds a pending member with a commit, and it removes a pending removal with a commit.
 After a commit that adds a member, the gateway names the new member in a `group_sync` frame.
 A client that keeps its own messages can then send the new member the keys of earlier epochs.
@@ -203,7 +217,7 @@ It can delay, drop or block the events of a group.
 - **ENC-37** The gateway must change a key package to the state `used` when a commit adds it to a group.
 - **ENC-38** The gateway must answer with status 429 a member that requests key packages more than 60 times per minute.
 - **ENC-39** The gateway must reject a key package whose lifetime has ended.
-- **ENC-3** The gateway must answer the path `/v1/accounts/{account}/key-packages` with the key packages of the client devices of the account.
+- **ENC-3** The gateway must answer the path `/v1/accounts/{account}/key-packages` with the available key packages of the client devices of the account.
 - **ENC-4** The gateway must answer the path `/v1/accounts/{account}/key-packages` without a valid connection token with status 401.
 - **ENC-5** The answer of the key package directory must not contain a device token, a platform or a web push subscription.
 - **ENC-6** The gateway must answer the key package directory of an account without client devices with an empty list.
@@ -219,8 +233,8 @@ The number ENC-1 is out of use.
 - **ENC-42** The gateway must reject a group whose identifier is not 32 bytes or is already in use.
 - **ENC-43** The gateway must reject a group whose kind is not `device`, `service` or `conversation`.
 - **ENC-44** The gateway must reject a group of a kind whose accounts or service do not permit the creator.
-- **ENC-45** The gateway must keep at most one group for each device account, account and service, and pair of accounts.
-- **ENC-46** The gateway must answer with an `error` frame a member that creates more than 10 groups per minute.
+- **ENC-45** The gateway must keep at most one unbroken group for each device account, account and service, and pair of accounts.
+- **ENC-46** The gateway must answer with an `error` frame a member that sends more than 10 `create_group` frames per minute.
 - **ENC-47** The gateway must store the current epoch and the members of each group.
 - **ENC-48** The gateway must answer a `create_group` frame with a `group_created` frame that carries the group identifier and the epoch.
 
@@ -240,7 +254,7 @@ The number ENC-1 is out of use.
 - **ENC-60** The gateway must reject a commit that makes the group larger than 32 members.
 - **ENC-61** The gateway must reject a commit from a member that sends more than 10 commits per minute to the group.
 - **ENC-62** When the gateway accepts a commit, it must advance the epoch of the group by one.
-- **ENC-63** When the gateway accepts a commit, it must add a commit event for every member except the committer.
+- **ENC-63** For an accepted commit, the gateway must add a commit event for every member of its epoch except the committer.
 - **ENC-64** When the gateway accepts a commit that adds a member, it must add a welcome event for that member.
 - **ENC-65** When the gateway accepts a commit, it must answer with a `commit_result` frame that carries the new epoch.
 - **ENC-2** If a commit replaces the signature key of a device, the gateway must write the audit event `device_key_changed`.
@@ -257,7 +271,7 @@ The number ENC-1 is out of use.
 
 ### The application messages
 
-- **ENC-7** The gateway must reject an application message that is larger than 48 KiB.
+- **ENC-7** The gateway must reject an application message whose base64url text in the frame is larger than 48 KiB.
 - **ENC-74** The gateway must reject an application message whose wire format is not a private message.
 - **ENC-75** The gateway must reject an application message whose epoch is not the current epoch of its group.
 - **ENC-76** The gateway must reject an application message from a session whose member is not a member of the group.
@@ -291,7 +305,7 @@ Refer to MSG-45 to MSG-54 of Messaging for the group of a message and the permis
 
 | Requirement | Procedure |
 | --- | --- |
-| ENC-26 | Send a `POST` request to `/v1/services/p1/key-packages` with a token whose subject is `a1`. Make sure that the gateway answers with status 403. |
+| ENC-26 | Send a `PUT` request to `/v1/services/p1/key-packages` with a valid token of `p1`. Send a `POST` request to `/v1/key-packages` with a valid token of `p1`. Make sure that the first request gets status 405 and the second request gets status 404. |
 | ENC-27 | Register a key package whose signature does not match its leaf. Make sure that the gateway answers with status 400. |
 | ENC-28 | Register a key package with the cipher suite 2 for a gateway with the cipher suite 1. Make sure that the gateway answers with status 400. |
 | ENC-29 | Register a key package whose lifetime ends 31 days after its start. Make sure that the gateway answers with status 400. |
@@ -344,8 +358,8 @@ Refer to MSG-45 to MSG-54 of Messaging for the group of a message and the permis
 | ENC-70 | Register client device `d2` for account `a1` with a key package. Keep the session of `d1` open in the device group of `a1`. Make sure that the session of `d1` receives a `group_sync` frame after the registration. |
 | ENC-71 | Register client device `d2` for account `a1` with a key package. Read the `group_sync` frame of the device group of `a1`. Make sure that the frame names `d2` in its additions and carries no key package. |
 | ENC-72 | Add device `d2` to the device group of `a1`. Remove device `d2`. Read the `group_sync` frame of the group. Make sure that the frame names the leaf of `d2` in its removals. |
-| ENC-73 | Create the device group of `a1` from the session of `d1`. Add `d2` with a commit from `d1`. Make sure that the session of `d1` receives a `group_sync` frame that names `d2` in its joined members. |
-| ENC-7 | Send a publish request with an application message of 49153 bytes. Make sure that the gateway answers with status 413. |
+| ENC-73 | Create the device group of `a1` from the session of `d1`. Add `d2` with a commit from `d1`. Make sure that the session of `d1` receives a `group_sync` frame that names `d2` in its additions. |
+| ENC-7 | Send a publish request whose `message` value has 49153 base64url characters. Make sure that the gateway answers with status 413. Send a `publish` frame whose `message` value has 49153 base64url characters. Make sure that the gateway answers with an `error` frame and keeps the session open. |
 | ENC-74 | Send a publish frame whose message is a public message. Make sure that the gateway answers with an `error` frame with the code `bad_request`. |
 | ENC-75 | Send a publish frame with an application message of epoch 0 in a group at epoch 1. Make sure that the gateway answers with an `error` frame with the code `conflict`. |
 | ENC-76 | Send a publish frame for the device group of `a1` from the session of device `d2` of account `a2`. Make sure that the gateway answers with an `error` frame with the code `forbidden`. |
@@ -358,7 +372,7 @@ Refer to MSG-45 to MSG-54 of Messaging for the group of a message and the permis
 | ENC-79 | Queue three events for device `d2`, which has no session. Open a session for `d2`. Make sure that the three `event` frames arrive in the order of their numbers. |
 | ENC-80 | Queue an application message and a commit for device `d2`, which has no session. Open a session for `d2` and send no receipt for the message. Make sure that the session of `d2` receives the message and not the commit. |
 | ENC-81 | Queue an application message and a commit for device `d2`, which has no session. Open a session for `d2`, send a receipt for the message and no receipt for the commit. Make sure that the session of `d2` receives the commit and no later event of the group. |
-| ENC-82 | Create a group with `d1` and add `d2` with a commit that `d1` does not confirm. Remove `d2` with a second commit and send the receipt of `d1` for the first commit. Make sure that the queue of `d1` holds no commit event. |
+| ENC-82 | Create a group with `d1` and add `d2` with a commit from `d1`. Send a commit from `d2` with an update proposal and send no receipt for it. Make sure that the queue of `d1` holds the commit event. Remove `d1` from the group with a commit from `d2`. Make sure that the queue of `d1` holds no commit event. |
 | ENC-83 | Send a `commit_invalid` frame for a group. Send a commit for the group. Make sure that the `commit_result` frame has the code `conflict`. |
 | ENC-84 | Send a `commit_invalid` frame for a group. Publish a message in the group. Make sure that the gateway answers with an `error` frame with the code `conflict`. |
 | ENC-85 | Mark a group as broken. Send a `create_group` frame for the same kind and accounts. Make sure that the gateway answers with a `group_created` frame. |
