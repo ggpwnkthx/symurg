@@ -3,7 +3,7 @@
 Milestone: M1 gateway
 Sprint: M1-S1
 Depends on: none
-Requirements: OPS 1-14; SEC 1-8, 10-15, 18-19, 21-26, 29-32, 36; CON 10-12, 31-34, 41-49
+Requirements: OPS 1-14; SEC 1-8, 10-15, 18-19, 21-26, 29-32, 36; CON 10-12, 31-34, 41-49, 54
 Specifications: docs/specs/connection/connection.md, docs/specs/security/security-controls.md, docs/specs/operations/service-operations.md
 Tasks: 12
 New dependencies: typescript (type check), @types/bun (types of the runtime)
@@ -102,7 +102,7 @@ Expected: `2 pass`, `0 fail`; exit code 0
 3. Read the settings of the policy, the keys and the providers: `PUBLISH_POLICY`, `OPERATOR_KEYS`, `DATA_KEY_FILE`, `DATA_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_KEY_FILE`, `APNS_BUNDLE_ID`, `APNS_HOST`, `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY_FILE`, `FCM_TOKEN_URL`, `VAPID_SUBJECT`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY_FILE`, `WEBPUSH_ENDPOINT_ALLOWLIST`.
 4. The limits of sessions and requests and their defaults are `SESSIONS_PER_MINUTE_PER_ADDRESS` 30, `MAX_WAITING_SESSIONS` 1000, `MAX_SESSIONS_PER_ACCOUNT` 10, `FRAMES_PER_MINUTE` 120, `MAX_FRAME_BYTES` 65536, `MAX_UNSENT_BYTES` 1048576 and `MAX_BODY_BYTES` 131072.
 5. The limits of groups and messages and their defaults are `MESSAGES_PER_MINUTE_PER_SENDER` 120, `MESSAGES_PER_MINUTE_PER_ACCOUNT` 600, `KEY_PACKAGES_PER_MEMBER` 5, `KEY_PACKAGE_REQUESTS_PER_MINUTE` 60, `GROUPS_PER_MINUTE` 10, `COMMITS_PER_MINUTE_PER_GROUP` 10, `MAX_GROUP_MEMBERS` 32, `MAX_APPLICATION_MESSAGE_BYTES` 49152 and `EVENTS_IN_FLIGHT` 32.
-6. The times and their defaults are `AUTH_TIMEOUT_SECONDS` 5, `HEARTBEAT_SECONDS` 30, `IDLE_SECONDS` 45, `RECEIPT_TIMEOUT_SECONDS` 30, `TOPIC_TTL_SECONDS` 604800, `MAX_TOPIC_TTL_SECONDS` 2592000, `IDEMPOTENCY_TTL_SECONDS` 86400, `DEVICE_IDLE_DAYS` 30, `PUSH_RETRY_SECONDS` `1,2,4,8,16` and `PUSH_TIMEOUT_SECONDS` 10.
+6. The times and their defaults are `AUTH_TIMEOUT_SECONDS` 5, `HEARTBEAT_SECONDS` 30, `IDLE_SECONDS` 45, `RECEIPT_TIMEOUT_SECONDS` 30, `TOPIC_TTL_SECONDS` 86400, `MAX_TOPIC_TTL_SECONDS` 604800, `IDEMPOTENCY_TTL_SECONDS` 3600, `DEVICE_IDLE_DAYS` 30, `PUSH_RETRY_SECONDS` `1,2,4,8,16` and `PUSH_TIMEOUT_SECONDS` 10.
 7. `readSecretFile` gives the content, `failure("unreadable", "The secret file cannot be read.")` or `failure("mode", "The secret file must have mode 0600.")`. `loadConfig` stops at the first missing or invalid setting: `failure("missing", "The setting DATA_DIR is missing.")` or `failure("invalid", "The setting ORIGIN_ALLOWLIST is not valid.")`.
 8. `PUBLISH_POLICY` is a JSON list of rules with the keys `service`, `account` and `topics`, and `OPERATOR_KEYS` is a JSON object that maps a key identifier to the base64url of an Ed25519 public key of 32 bytes. The configuration keeps the public keys only. A setting whose name ends with `_FILE` names a secret file.
 
@@ -299,7 +299,7 @@ Expected: `8 pass`, `0 fail`; exit code 0
 4. `keys(kid)` reads the keys again if the last read is older than one hour, or if the identifier is unknown and the last read is older than one minute. It gives the keys of the identifier, or `failure("unreadable", "The metadata of the token issuer cannot be read.")`.
 5. `readable()` tells whether the last read of the metadata succeeded. The client starts with no key and with `readable()` false.
 6. Create `tests/issuer.ts` with `TestKey`, `TestIssuer`, `createTestKey` and `startTestIssuer`. The issuer serves the metadata, the OpenID Connect document and the keys, and `token` signs a token with the key of the test.
-7. `createTestKey` generates an Ed25519 key pair, and `thumbprint` is the RFC 7638 thumbprint of the public key. `token` puts the header type `at+jwt`, the `kid` of the key and the claims `iss`, `aud`, `sub`, `iat`, `nbf`, `exp`, `scope` and the optional `cnf` of the caller.
+7. `createTestKey` generates an Ed25519 key pair, and `thumbprint` is the RFC 7638 thumbprint of the public key. `token` puts the header type `at+jwt`, the `kid` of the key and the claims `iss`, `aud`, `sub`, `iat`, `nbf`, `exp`, `scope` and `cnf` with the `jkt` of the thumbprint of the key. Without a key it signs with the first key of the issuer and puts no `cnf` claim.
 
 **Tests**
 
@@ -329,14 +329,15 @@ Expected: `5 pass`, `0 fail`; exit code 0
 - Size: medium
 - Depends on: M1-S1-T02, M1-S1-T06
 - Implements: CON-10, CON-11, CON-12, CON-31, CON-32, CON-45
+- Secondary: CON-53, CON-54
 - Read: docs/specs/connection/connection.md section 4.3 "Authentication after the upgrade"; docs/specs/security/security-controls.md section 4.1 "Secure by default"
 - Files: create `src/auth/tokens.ts`; create `tests/tokens.test.ts`
 - Gives:
-  - `TokenClaims` in `src/auth/tokens.ts`: `interface TokenClaims { subject: string; audience: string; scopes: string[]; expiresAt: number; notBefore: number; jkt: string | null }`
+  - `TokenClaims` in `src/auth/tokens.ts`: `interface TokenClaims { subject: string; audience: string; scopes: string[]; expiresAt: number; notBefore: number; jkt: string }`
   - `verifyToken` in `src/auth/tokens.ts`: `verifyToken(token: string, config: Config, keys: IssuerKeys, clock: Clock): Promise<Outcome<TokenClaims>>`
 - Uses: none
 
-**Goal.** The gateway checks the type, the algorithm, the signature, the issuer, the audience, the scope and the lifetime of a connection token. It checks the validity times, and it refuses every token without a configured issuer.
+**Goal.** The gateway checks the type, the algorithm, the signature, the issuer, the audience, the scope and the lifetime of a connection token. It checks the validity times and the `cnf` claim, and it refuses every token without a configured issuer.
 
 **Steps**
 1. Create `src/auth/tokens.ts` with `TokenClaims` and `verifyToken`. A token that is not three base64url parts gives `failure("malformed", "The connection token is not a JSON Web Token.")`.
@@ -345,13 +346,13 @@ Expected: `5 pass`, `0 fail`; exit code 0
 4. The issuer must equal `OIDC_ISSUER` and the audience must contain `OIDC_AUDIENCE`. The other results are `failure("issuer", "The issuer of the connection token is not the configured issuer.")` and `failure("audience", "The audience of the connection token is not the configured audience.")`.
 5. The scope must contain `OIDC_SCOPE`, and `exp - iat` must not exceed `TOKEN_MAX_LIFETIME_SECONDS`. The other results are `failure("scope", "The scope of the connection token does not contain the configured scope.")` and `failure("lifetime", "The lifetime of the connection token is longer than the configured maximum.")`.
 6. The time `nbf` must not be in the future and `exp` must be in the future. The other results are `failure("not_yet_valid", "The connection token is not yet valid.")` and `failure("expired", "The connection token has expired.")`.
-7. Without a configured issuer the result is `failure("no_issuer", "The gateway has no token issuer.")`. A valid token gives the subject, the audience, the scopes, the times and the `jkt` of the `cnf` claim or null.
+7. Without a configured issuer the result is `failure("no_issuer", "The gateway has no token issuer.")`. A token without a `cnf` claim gives `failure("unbound", "The connection token is not bound to a key.")`. A valid token gives the subject, the audience, the scopes, the times and the `jkt` of the `cnf` claim.
 
 **Tests**
 
 | Test name | File | Asserts |
 | --- | --- | --- |
-| `CON-10: a valid token gives its claims` | `tests/tokens.test.ts` | A token of the test issuer for the account `a1` gives the subject `a1`, the audience `gateway` and the scopes `["gateway.connect"]`. |
+| `CON-10 CON-53 CON-54: a valid token gives its claims and an unbound token is refused` | `tests/tokens.test.ts` | A token of the test issuer for the account `a1` gives the subject `a1`, the audience `gateway` and the scopes `["gateway.connect"]`, and a token without a `cnf` claim gives the reason `unbound`. |
 | `CON-10: a wrong issuer or audience is refused` | same | A token with the issuer `https://other.example` gives the reason `issuer`, and a token with the audience `other` gives the reason `audience`. |
 | `CON-10: a changed payload is refused` | same | A token whose payload was changed after the signature gives the reason `signature`. |
 | `CON-11: another algorithm is refused` | same | A token signed with the algorithm `HS256` gives the reason `algorithm`. |
@@ -377,7 +378,7 @@ Expected: `8 pass`, `0 fail`; exit code 0
 
 - Size: medium
 - Depends on: M1-S1-T07
-- Implements: CON-41, CON-46, CON-47, CON-48, CON-49
+- Implements: CON-41, CON-46, CON-47, CON-48, CON-49, CON-54
 - Read: docs/specs/connection/connection.md section 4.4 "The proof of possession"
 - Files: create `src/auth/dpop.ts`; create `src/auth/request.ts`; create `tests/dpop.test.ts`
 - Gives:
@@ -390,7 +391,7 @@ Expected: `8 pass`, `0 fail`; exit code 0
   - `authStatus` in `src/auth/request.ts`: `authStatus(reason: string): 401 | 403`
 - Uses: none
 
-**Goal.** A connection token that is bound to a key needs a fresh proof of possession for the same key and the same request. Every HTTP route can use one function for that check.
+**Goal.** Every connection token is bound to a key and needs a fresh proof of possession for the same key and the same request. Every HTTP route can use one function for that check.
 
 **Steps**
 1. Create `src/auth/dpop.ts` with `jwkThumbprint`, `NonceStore`, `createNonceStore` and `verifyProof`. `jwkThumbprint` gives the base64url of the SHA-256 hash of the JSON object with the members `crv`, `kty` and `x` in that order.
@@ -399,7 +400,7 @@ Expected: `8 pass`, `0 fail`; exit code 0
 4. The identifier `jti` must be new: `nonces.use(jti, 60)` gives false for the second use, and the result is `failure("replay", "The proof of possession was used before.")`. `sweep` removes the identifiers that are older than 60 seconds.
 5. A valid proof gives the public key of the proof. The caller compares its thumbprint with the `jkt` of the connection token.
 6. Create `src/auth/request.ts` with `AuthDeps`, `authenticateRequest` and `authStatus`. The function reads the token from the header `Authorization: Bearer`, verifies it and gives `failure("absent", "The request has no connection token.")` without that header.
-7. For a token with a `cnf` claim, `authenticateRequest` reads the `DPoP` header and verifies the proof for the method and the URL of the request. A missing or invalid proof gives `failure("proof", "The request has no valid proof of possession.")`.
+7. `authenticateRequest` reads the `DPoP` header and verifies the proof for the method and the URL of the request. A missing or invalid proof gives `failure("proof", "The request has no valid proof of possession.")`.
 8. The thumbprint of the key of the proof must equal the `jkt` of the token, or the result is `failure("binding", "The proof of possession does not match the connection token.")`. `authStatus` gives 403 for that reason and 401 for every other reason.
 
 **Tests**
@@ -411,8 +412,8 @@ Expected: `8 pass`, `0 fail`; exit code 0
 | `CON-47: an old proof is refused` | same | With a manual clock, a proof whose `iat` is 61 seconds old gives the reason `claim`. |
 | `CON-48: a proof that was used before is refused` | same | The same proof sent two times gives the reason `replay` for the second request. |
 | `CON-41: a changed proof is refused` | same | A proof whose payload was changed after the signature gives the reason `signature`. |
-| `CON-49: a request without a proof is refused` | same | A request with a bound token and without a `DPoP` header gives the reason `proof`, and `authStatus` gives 401 for it. |
-| `CON-49: a token without cnf needs no proof` | same | A token without a `cnf` claim passes `authenticateRequest` without a `DPoP` header and gives the subject `a1`. |
+| `CON-49: a request without a proof is refused` | same | A request with a valid token and without a `DPoP` header gives the reason `proof`, and `authStatus` gives 401 for it. |
+| `CON-54: a token without cnf is refused` | same | A token without a `cnf` claim gives the reason `unbound`, and `authStatus` gives 401 for it. |
 
 **Acceptance**
 

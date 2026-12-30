@@ -3,9 +3,9 @@
 Milestone: M2 web app
 Sprint: M2-S1
 Depends on: M1-S5
-Requirements: WEB 1-18, 20-21, 23-39; SEC 33-35
+Requirements: WEB 1-18, 20-21, 23-41; SEC 33-35
 Specifications: docs/specs/web-app/web-app.md, docs/specs/security/security-controls.md
-Tasks: 8
+Tasks: 9
 New dependencies: none
 
 ## Goal
@@ -31,7 +31,7 @@ Expected: exit code 0; exit code 0
 - D2: The page shows its state and asks for the permission from a tap (M2-S1-T02, M2-S1-T03)
 - D3: The page subscribes and registers the device with the cookie of its sign-in session (M2-S1-T04, M2-S1-T08)
 - D4: The service worker shows a notification for every push (M2-S1-T05)
-- D5: The gateway signs the person in and keeps the connection token in memory (M2-S1-T07)
+- D5: The gateway signs the person in with a bound connection token and keeps it in memory (M2-S1-T07, M2-S1-T07b)
 - D6: The demonstration script shows a notification from a publish request (M2-S1-T08)
 
 ## Tasks
@@ -322,7 +322,7 @@ Expected: `5 pass`, `0 fail`; exit code 0
 4. The route `GET /auth/callback` checks that the `state` matches a sign-in request, and exchanges the code at the token endpoint with the code verifier, the client secret and the redirect URI. A callback whose `state` does not match gets status 400.
 5. The gateway verifies the connection token, creates a sign-in session and sets the cookie `__Host-session` with the attributes `Secure`, `HttpOnly`, `SameSite=Lax` and `Path=/`. The token is not sent to the browser.
 6. The route `POST /auth/logout` deletes the sign-in session and the cookie, and answers status 204.
-7. Change `tests/issuer.ts`: the test issuer serves the authorization endpoint and the token endpoint of the authorization code flow, so a test can sign in.
+7. Change `tests/issuer.ts`: the test issuer serves the authorization endpoint and the token endpoint of the authorization code flow. The token endpoint binds the connection token to the key of the `DPoP` header, or to a test key without that header. An option returns a token without the claim or with another key.
 8. Change `src/server.ts`: it creates the sign-in sessions and adds their routes.
 
 **Tests**
@@ -350,6 +350,49 @@ Expected: `8 pass`, `0 fail`; exit code 0
 **Done when**
 - [ ] The identifier of a sign-in session has 32 random bytes and is not derived from the token.
 - [ ] A sign-in request that is older than 5 minutes is removed from memory.
+
+### M2-S1-T07b Bind the sign-in token to the gateway
+
+- Size: medium
+- Depends on: M2-S1-T07
+- Implements: WEB-40, WEB-41
+- Read: docs/specs/web-app/web-app.md section 4.2 "The sign-in"; docs/specs/connection/connection.md section 4.4 "The proof of possession"
+- Files: change `src/auth/dpop.ts`; change `src/webapp/signin.ts`; create `tests/webapp-binding.test.ts`
+- Gives:
+  - `createProof` in `src/auth/dpop.ts`: `createProof(key: CryptoKey, method: string, url: string, token: string | undefined, clock: Clock, random: (bytes: number) => Uint8Array): Promise<string>`
+- Uses:
+  - `jwkThumbprint` in `src/auth/dpop.ts`: `jwkThumbprint(jwk: JsonWebKey): Promise<string>` (M1-S1-T08)
+  - `verifyToken` in `src/auth/tokens.ts`: `verifyToken(token: string, config: Config, keys: IssuerKeys, clock: Clock): Promise<Outcome<TokenClaims>>` (M1-S1-T07)
+
+**Goal.** The gateway sends a proof of possession with the token request of the sign-in. It creates a sign-in session only for a connection token that is bound to the key of that proof.
+
+**Steps**
+1. Change `src/auth/dpop.ts`: add `createProof`. It signs a JWT of the type `dpop+jwt` with the key, and its header carries the public key. The claims are `jti`, `htm`, `htu` and `iat`, and `ath` when the caller gives a connection token.
+2. Change `src/webapp/signin.ts`: the route `GET /auth/login` generates a key pair and keeps it in memory with the `state`, the `nonce` and the code verifier.
+3. The route `GET /auth/callback` sends the proof of `createProof` for the method `POST` and the URL of the token endpoint with the exchange of the code.
+4. The callback verifies the connection token with `verifyToken` and compares the `jkt` of its claims with the thumbprint of the key of the sign-in request, which `jwkThumbprint` computes. A token without a `cnf.jkt` claim, or with another thumbprint, gets status 401, sets no cookie and creates no sign-in session.
+5. The key of a sign-in request is removed from memory with the sign-in request.
+
+**Tests**
+
+| Test name | File | Asserts |
+| --- | --- | --- |
+| `WEB-40: the token request carries a proof of possession` | `tests/webapp-binding.test.ts` | The test issuer receives at its token endpoint a `DPoP` header whose proof is valid for the method `POST` and the URL of the token endpoint. |
+| `WEB-41: a token without a cnf claim gets 401` | same | With an issuer that returns a connection token without a `cnf` claim, the callback answers status 401, sets no cookie and creates no sign-in session. |
+| `WEB-41: a token bound to another key gets 401` | same | With an issuer that returns a connection token whose `cnf.jkt` is the thumbprint of another key, the callback answers status 401 and sets no cookie. |
+
+**Acceptance**
+
+```sh
+bun test tests/webapp-binding.test.ts
+bun run check
+```
+
+Expected: `3 pass`, `0 fail`; exit code 0
+
+**Done when**
+- [ ] The key of a sign-in request and the proof of possession never reach the browser.
+- [ ] The callback creates no sign-in session for a token that is not bound to the key of its sign-in request.
 
 ### M2-S1-T08 Register a notifier for a sign-in session
 
@@ -415,7 +458,7 @@ None.
 
 ```sh
 bun run check
-bun test tests/webapp-manifest.test.ts tests/webapp-state.test.ts tests/webapp-subscribe.test.ts tests/webapp-register.test.ts tests/webapp-worker.test.ts tests/webapp-files.test.ts tests/webapp-signin.test.ts tests/webapp-registration.test.ts
+bun test tests/webapp-manifest.test.ts tests/webapp-state.test.ts tests/webapp-subscribe.test.ts tests/webapp-register.test.ts tests/webapp-worker.test.ts tests/webapp-files.test.ts tests/webapp-signin.test.ts tests/webapp-binding.test.ts tests/webapp-registration.test.ts
 ```
 
 Expected: exit code 0; `0 fail`
@@ -444,4 +487,5 @@ Sprint list: none
 | M2-S1-T05 | none | The service worker is a classic script with two listeners. |
 | M2-S1-T06 | none | The static routes are a plain module over the router. |
 | M2-S1-T07 | none | The sign-in uses the authorization code flow with the built-in fetch and cryptography. |
+| M2-S1-T07b | none | The proof of possession uses the built-in cryptography of the runtime. |
 | M2-S1-T08 | none | The registration route and the demonstration script need no skill. |

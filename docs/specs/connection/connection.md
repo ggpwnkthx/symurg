@@ -79,7 +79,7 @@ Thus a session in the state `waiting` carries no member and receives no group ev
 The member sends its connection token in the first frame of the session.
 The token does not appear in the URL of the upgrade request, because a URL can appear in the logs of proxies.
 The gateway reads the public keys of the token issuer from the JWKS address of the issuer metadata.
-It checks the signature, the type, the issuer, the audience, the algorithm, the scope and the validity times of the token.
+It checks the signature, the type, the issuer, the audience, the algorithm, the scope, the `cnf` claim and the validity times of the token.
 It accepts only the asymmetric algorithms of its configuration.
 The account of a session is the subject of the connection token.
 The `authenticate` frame of a device carries the token, the device identifier and the proof of possession.
@@ -91,9 +91,9 @@ An open session closes when its token expires, and the member sends a new `authe
 
 ### 4.4 The proof of possession
 
-A connection token can carry the `cnf` claim with the `jkt` thumbprint of a key.
+A connection token carries the `cnf` claim with the `jkt` thumbprint of a key.
 The key is the signature key of the member, and the thumbprint is the SHA-256 thumbprint of the public key.
-The holder of such a token sends a proof of possession with each request and with each `authenticate` frame.
+The holder of the token sends a proof of possession with each request and with each `authenticate` frame.
 The proof is a JWT with the type `dpop+jwt` and the claims `jti`, `htm`, `htu`, `iat` and `ath`.
 The gateway verifies the signature of the proof with the public key of the thumbprint, and it verifies each claim.
 The `htm` claim is the method of the request, or `GET` for the upgrade request of a session.
@@ -101,7 +101,7 @@ The `htu` claim is the URL of the request without its query, or the URL of `/v1/
 The `ath` claim is the base64url of the SHA-256 hash of the connection token.
 The `iat` claim is not older than 60 seconds.
 The gateway keeps each `jti` for 60 seconds and rejects a second use of the same `jti`.
-A token without a `cnf` claim is a bearer token, and the gateway accepts it without a proof of possession.
+The gateway accepts no token without a `cnf` claim.
 
 ### 4.5 The heartbeat
 
@@ -204,20 +204,22 @@ Messaging tells the frames of a message, and End-to-end encryption tells the fra
 - **CON-37** The gateway must close an open session with code 4401 if its `authenticate` frame has an invalid token or another member.
 - **CON-39** The gateway must close a session without a device with code 4403 unless a publish policy rule names its subject.
 - **CON-40** The gateway must close the session with code 4403 if the `authenticate` frame names a notifier.
-- **CON-41** For a token with a `cnf.jkt` claim, the gateway must close a session without a valid proof of possession with code 4401.
+- **CON-41** The gateway must close a session without a valid proof of possession with code 4401.
 - **CON-42** The gateway must read the JWKS address of the issuer from its authorization server metadata.
 - **CON-43** If the authorization server metadata is absent, the gateway must read the JWKS address from the OpenID Connect discovery document.
 - **CON-44** The gateway must close a session with code 4401 if the metadata of the issuer cannot be read.
 - **CON-45** The gateway must close a session with code 4401 if the type of the token is not `at+jwt` or `application/at+jwt`.
 - **CON-50** When a device is removed, the gateway must close every open session of the device with code 4403.
 - **CON-52** The gateway must bind an open session without a device to the service of the token.
+- **CON-53** The gateway must close a session with code 4401 if its connection token has no `cnf.jkt` claim.
+- **CON-54** The gateway must answer a request with status 401 if its connection token has no `cnf.jkt` claim.
 
 ### The proof of possession
 
 - **CON-46** The gateway must reject a proof of possession whose signature does not match the key of the `cnf.jkt` claim.
 - **CON-47** The gateway must reject a proof of possession whose `htm`, `htu`, `iat` or `ath` claim is not valid for the request.
 - **CON-48** The gateway must reject a proof of possession whose `jti` claim was used in the last 60 seconds.
-- **CON-49** For a token with a `cnf.jkt` claim, the gateway must answer a request without a valid proof of possession with status 401.
+- **CON-49** The gateway must answer a request without a valid proof of possession with status 401.
 
 ### Limits of a session
 
@@ -276,7 +278,7 @@ Refer to ENC-26 to ENC-38 of End-to-end encryption for the key packages of a mem
 | CON-37 | Open a session for account `a1` and device `d1`. Send an `authenticate` frame for device `d2`. Make sure that the gateway closes the session with code 4401. |
 | CON-39 | Open a session with a valid token of account `a1` and send an `authenticate` frame without a device. Make sure that the gateway closes the session with code 4403. |
 | CON-40 | Open a session with a valid token for account `a1`. Send an `authenticate` frame that names a notifier of `a1`. Make sure that the gateway closes the session with code 4403. |
-| CON-41 | Open a session. Send an `authenticate` frame with a token that has a `cnf.jkt` claim and no proof of possession. Make sure that the gateway closes the session with code 4401. |
+| CON-41 | Open a session. Send an `authenticate` frame with a valid connection token and no proof of possession. Make sure that the gateway closes the session with code 4401. |
 | CON-42 | Start the gateway with a test issuer that serves authorization server metadata. Read the request log of the test issuer. Make sure that the gateway requested `/.well-known/oauth-authorization-server` and the `jwks_uri` of the metadata. |
 | CON-43 | Start the gateway with a test issuer that serves only the OpenID Connect discovery document. Send an `authenticate` frame with a valid token. Make sure that the gateway opens the session. |
 | CON-44 | Start the gateway with an issuer address that does not answer. Send an `authenticate` frame with a well formed token. Make sure that the gateway closes the session with code 4401. |
@@ -286,7 +288,9 @@ Refer to ENC-26 to ENC-38 of End-to-end encryption for the key packages of a mem
 | CON-46 | Send an `authenticate` frame with a token that has a `cnf.jkt` claim and a proof of possession that another key signed. Make sure that the gateway closes the session with code 4401. |
 | CON-47 | Send an `authenticate` frame with a token that has a `cnf.jkt` claim and a proof of possession whose `htm` claim is `POST`. Make sure that the gateway closes the session with code 4401. |
 | CON-48 | Send an `authenticate` frame with a valid proof of possession. Send the same frame on a second session. Make sure that the second session closes with code 4401. |
-| CON-49 | Send a request with a token that has a `cnf.jkt` claim and no `DPoP` header. Make sure that the gateway answers with status 401. |
+| CON-49 | Send a request with a valid connection token and no `DPoP` header. Make sure that the gateway answers with status 401. |
+| CON-53 | Open a session. Send an `authenticate` frame with a valid token that has no `cnf` claim. Make sure that the gateway closes the session with code 4401. |
+| CON-54 | Send a request with a valid token that has no `cnf` claim. Make sure that the gateway answers with status 401. |
 | CON-18 | Open 10 sessions for account `a1`. Open an eleventh session for account `a1`. Make sure that the gateway closes the eleventh session with code 4429. |
 | CON-19 | Open a session. Send a frame of 65537 bytes. Make sure that the gateway closes the session with code 4413. |
 | CON-20 | Open a session. Send a frame with the text `[]`. Make sure that the gateway closes the session with code 4400. |

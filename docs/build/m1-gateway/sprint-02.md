@@ -3,7 +3,7 @@
 Milestone: M1 gateway
 Sprint: M1-S2
 Depends on: M1-S1
-Requirements: CON 1-9, 13-26, 28-30, 35-40, 50-52; PSH 1-7, 9, 23, 45-48
+Requirements: CON 1-9, 13-26, 28-30, 35-40, 50-53; PSH 1-7, 9, 23, 45-48
 Specifications: docs/specs/connection/connection.md, docs/specs/push/push-notifications.md
 Tasks: 12
 New dependencies: none
@@ -246,11 +246,12 @@ Expected: `4 pass`, `0 fail`; exit code 0
 
 - Size: medium
 - Depends on: M1-S2-T04
-- Implements: CON-6, CON-7, CON-8, CON-9, CON-13, CON-14, CON-15
+- Implements: CON-6, CON-7, CON-8, CON-9, CON-13, CON-14, CON-15, CON-53
 - Read: docs/specs/connection/connection.md section 4.3 "Authentication after the upgrade"
 - Files: change `src/session/sessions.ts`; create `tests/session-auth.test.ts`
 - Gives: none
 - Uses:
+  - `verifyProof` in `src/auth/dpop.ts`: `verifyProof(proof: string, method: string, url: string, token: string, clock: Clock, nonces: NonceStore): Promise<Outcome<JsonWebKey>>` (M1-S1-T08)
   - `verifyToken` in `src/auth/tokens.ts`: `verifyToken(token: string, config: Config, keys: IssuerKeys, clock: Clock): Promise<Outcome<TokenClaims>>` (M1-S1-T07)
 
 **Goal.** A client device sends its connection token, its device identifier and its proof of possession in the first frame. The session is then bound to the account and the device, and it receives the events of its member.
@@ -258,7 +259,7 @@ Expected: `4 pass`, `0 fail`; exit code 0
 **Steps**
 1. Change `src/session/sessions.ts`: the handler of the frame `authenticate` reads the fields `token`, `device_id` and `proof`. A frame without a string field `token` closes the session with `closeCodes.tokenInvalid`.
 2. The token is verified with `verifyToken` for the issuer keys and the clock. Every failure of the token closes the session with `closeCodes.tokenInvalid`.
-3. A token with a `cnf` claim needs a proof of possession for the method `GET` and the URL of `/v1/connect`, and the thumbprint of the key of the proof must be the `jkt` of the token. A missing or invalid proof closes the session with `closeCodes.tokenInvalid`.
+3. The proof of possession is verified with `verifyProof` for the method `GET` and the URL of `/v1/connect`, and the thumbprint of the key of the proof must be the `jkt` of the token. A missing or invalid proof closes the session with `closeCodes.tokenInvalid`.
 4. The device of `device_id` must be registered to the account of the token, and its kind must be `client`. Otherwise the session closes with `closeCodes.forbidden`.
 5. If the first frame does not arrive in `AUTH_TIMEOUT_SECONDS`, `sweep` closes the session with `closeCodes.authTimeout`. A frame of another type before the `authenticate` frame closes the session with `closeCodes.badFrame`.
 6. A successful authentication sets the member to the device, stores the claims, sets the state `open`, writes the audit event `session_opened` and answers the frame `authenticated`. That frame has the keys `session_id`, `account`, `device_id` and `heartbeat_seconds` with the values of the session.
@@ -273,7 +274,7 @@ Expected: `4 pass`, `0 fail`; exit code 0
 | `CON-7: a session without a first frame closes with 4408` | same | With a manual clock, a session that sends no frame closes with code 4408 after the clock advances 5 seconds and the gateway sweeps. |
 | `CON-8: a frame before the authentication closes with 4400` | same | A session that sends `{"type":"heartbeat_ack"}` as its first frame closes with code 4400. |
 | `CON-9: a token that is absent, malformed, expired or not yet valid closes with 4401` | same | Four sessions with a frame without `token`, with the token `abc`, with an expired token and with a token whose `nbf` is in the future each close with code 4401. |
-| `CON-9: a token without a valid proof closes with 4401` | same | A session with a bound token and without a field `proof`, and a session with a proof of another key, close with code 4401. |
+| `CON-9 CON-53: a token without a valid proof or without a binding closes with 4401` | same | A session without a field `proof`, a session with a proof of another key and a session with a token without a `cnf` claim close with code 4401. |
 | `CON-13: a device of another account closes with 4403` | same | A session with a valid token of `a1` and the device identifier of a device of `a2` closes with code 4403, and a session with an unknown device identifier closes with code 4403. |
 | `CON-15: a waiting session receives no group event` | same | A socket that does not authenticate receives no frame when the gateway sends `{"type":"event"}` to the member of another session, and that session receives the frame. |
 

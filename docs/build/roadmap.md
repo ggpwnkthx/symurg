@@ -16,13 +16,13 @@ How to read a sprint entry:
 
 | Sprint | Title | Requirements |
 | --- | --- | --- |
-| M1-S1 | Foundation and authentication | 57 |
-| M1-S2 | Sessions and devices | 48 |
+| M1-S1 | Foundation and authentication | 58 |
+| M1-S2 | Sessions and devices | 49 |
 | M1-S3 | Key packages and groups | 62 |
 | M1-S4 | Messaging | 75 |
 | M1-S5 | Push notifications | 36 |
-| M2-S1 | The web app and its sign-in | 40 |
-| Total | 6 sprints | 318 |
+| M2-S1 | The web app and its sign-in | 42 |
+| Total | 6 sprints | 322 |
 
 ## M1 gateway
 
@@ -38,7 +38,7 @@ Expected result: `push notification sent for topic alerts` and `push_sent_total{
 ### M1-S1 Foundation and authentication
 
 - Goal: A gateway process starts from its environment, answers its HTTP paths and checks the credentials of every request.
-- Requirements: OPS 1-14; SEC 1-8, 10-15, 18-19, 21-26, 29-32, 36; CON 10-12, 31-34, 41-49
+- Requirements: OPS 1-14; SEC 1-8, 10-15, 18-19, 21-26, 29-32, 36; CON 10-12, 31-34, 41-49, 54
 - Specifications: docs/specs/connection/connection.md, docs/specs/security/security-controls.md, docs/specs/operations/service-operations.md
 - Depends on: none
 - Deliveries:
@@ -51,7 +51,7 @@ Expected result: `push notification sent for topic alerts` and `push_sent_total{
 ### M1-S2 Sessions and devices
 
 - Goal: A device or a service opens an authenticated session, and the gateway closes a session for each limit and each close code.
-- Requirements: CON 1-9, 13-26, 28-30, 35-40, 50-52; PSH 1-7, 9, 23, 45-48
+- Requirements: CON 1-9, 13-26, 28-30, 35-40, 50-53; PSH 1-7, 9, 23, 45-48
 - Specifications: docs/specs/connection/connection.md, docs/specs/push/push-notifications.md
 - Depends on: M1-S1
 - Deliveries:
@@ -119,7 +119,7 @@ Expected result: `web push notification sent for topic alerts` and `notification
 ### M2-S1 The web app and its sign-in
 
 - Goal: The gateway serves the web app and signs a person in, the page registers a notifier for Web Push, and the service worker shows the notification.
-- Requirements: WEB 1-18, 20-21, 23-39; SEC 33-35
+- Requirements: WEB 1-18, 20-21, 23-41; SEC 33-35
 - Specifications: docs/specs/web-app/web-app.md, docs/specs/security/security-controls.md
 - Depends on: M1-S5
 - Deliveries:
@@ -127,7 +127,7 @@ Expected result: `web push notification sent for topic alerts` and `notification
   - The page shows its state and asks for the permission from a tap
   - The page subscribes and registers the device with the cookie of its sign-in session
   - The service worker shows a notification for every push
-  - The gateway signs the person in and keeps the connection token in memory
+  - The gateway signs the person in with a bound connection token and keeps it in memory
   - The demonstration script shows a notification from a publish request
 - Carried: None.
 
