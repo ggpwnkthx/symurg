@@ -237,7 +237,7 @@ A publish request that a member sends over HTTP gets the same status for the sam
 - **MSG-5** The gateway must answer a publish request with status 400 if the recipient identifier or the topic has an invalid format.
 - **MSG-7** The gateway must answer a publish request with status 400 if the time to live exceeds the lifetime of the topic.
 - **MSG-8** The gateway must answer a publish request with status 404 if the recipient is an account without a registered device.
-- **MSG-9** The gateway must answer a valid publish request with status 202 and the identifier and the sequence number.
+- **MSG-9** The gateway must answer a valid publish request with status 202 and the keys `message_id` and `sequence`.
 - **MSG-10** The gateway must assign a unique identifier to every message.
 - **MSG-45** The gateway must answer a publish request with status 400 if the channel is not `device`, `service` or `conversation`.
 - **MSG-61** The gateway must give each message an identifier that is a UUID of version 7.
