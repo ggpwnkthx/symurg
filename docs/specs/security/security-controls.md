@@ -24,7 +24,7 @@ This specification does not include:
 - the check of the connection token and the limits of a session. Connection has them: CON-1 to CON-54.
 - the publish policy, the grants and the limits of publishing. Messaging has them: MSG-1 to MSG-63.
 - the device token and the web push subscription. Push notifications has them: PSH-1 to PSH-49.
-- the encryption of the content of a message. End-to-end encryption has it: ENC-1 to ENC-90.
+- the encryption of the content of a message. End-to-end encryption has it: ENC-2 to ENC-90.
 
 ## 3. Terms
 
@@ -33,6 +33,7 @@ This specification does not include:
 | account | An account is the identity that owns devices and receives messages. |
 | application message | An application message is the encrypted message that a member sends in a group. |
 | audit event | An audit event is a record of a security relevant action that holds no secret. |
+| client | A client is the application on a client device. |
 | client device | A client device is a device that holds a signature key and can be a member of a group. |
 | connection token | A connection token is the short-lived access token that a member presents to the gateway. |
 | credential | A credential is the connection token that a leaf carries to prove the identity of its member. |

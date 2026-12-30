@@ -45,6 +45,7 @@ This specification does not include:
 | notifier | A notifier is a device that receives push notifications and holds no key. |
 | origin | An origin is the scheme, host and port that a client sends in the `Origin` header of a request. |
 | proof of possession | A proof of possession is the DPoP proof that the holder of a connection token sends with a request. |
+| publish policy | The publish policy is the configured rules that tell which service may publish to which account and topic. |
 | publisher | A publisher is anything that sends a notification on a channel that it has permission to publish to. |
 | rate limit | A rate limit is the maximum number of operations in a time window. |
 | scope | A scope is a permission value in a connection token that the gateway compares with its configured scope. |

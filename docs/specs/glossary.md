@@ -16,9 +16,9 @@ The third column gives the title of each specification that has the term in its 
 | account | An account is the identity that owns devices and receives messages. | Connection, Messaging, End-to-end encryption, Push notifications, Security controls, Web app |
 | adapter | An adapter is the gateway component that sends push notifications to one platform. | Push notifications, Service operations |
 | application message | An application message is the encrypted message that a member sends in a group. | Messaging, End-to-end encryption, Push notifications, Security controls |
-| audit event | An audit event is a record of a security relevant action that holds no secret. | Security controls, Service operations |
+| audit event | An audit event is a record of a security relevant action that holds no secret. | End-to-end encryption, Security controls, Service operations |
 | channel | A channel is the kind of group that carries a message: `device`, `service` or `conversation`. | Messaging, End-to-end encryption |
-| client | A client is the application on a client device. | Connection, Messaging, Push notifications |
+| client | A client is the application on a client device. | Connection, Messaging, Push notifications, Security controls |
 | client device | A client device is a device that holds a signature key and can be a member of a group. | Connection, Messaging, End-to-end encryption, Push notifications, Security controls |
 | close code | A close code is the number that tells why a session ended. | Connection |
 | collapse identifier | A collapse identifier is the value by which a provider replaces an older pending push notification with a newer one. | Push notifications |
@@ -52,7 +52,7 @@ The third column gives the title of each specification that has the term in its 
 | platform | A platform is the push service family of a device, for example APNs, FCM or Web Push. | Push notifications, Service operations |
 | proof of possession | A proof of possession is the DPoP proof that the holder of a connection token sends with a request. | Connection, Security controls |
 | provider | A provider is the push service of a platform that delivers push notifications to devices. | Push notifications, Service operations |
-| publish policy | The publish policy is the configured rules that tell which service may publish to which account and topic. | Messaging, End-to-end encryption, Security controls |
+| publish policy | The publish policy is the configured rules that tell which service may publish to which account and topic. | Connection, Messaging, End-to-end encryption, Security controls |
 | publisher | A publisher is anything that sends a notification on a channel that it has permission to publish to. | Connection, Messaging, End-to-end encryption, Push notifications, Security controls |
 | push notification | A push notification is the notice that a provider shows on a device. | Messaging, Push notifications, Web app |
 | push payload | A push payload is the data that the gateway sends to a provider for one push notification. | Push notifications, Security controls, Web app |

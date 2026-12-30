@@ -35,6 +35,7 @@ This specification does not include:
 | --- | --- |
 | account | An account is the identity that owns devices and receives messages. |
 | application message | An application message is the encrypted message that a member sends in a group. |
+| audit event | An audit event is a record of a security relevant action that holds no secret. |
 | channel | A channel is the kind of group that carries a message: `device`, `service` or `conversation`. |
 | client device | A client device is a device that holds a signature key and can be a member of a group. |
 | commit | A commit is the message that changes the members or the keys of a group. |

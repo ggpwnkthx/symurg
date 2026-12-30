@@ -23,7 +23,7 @@ This specification includes:
 This specification does not include:
 
 - the handshake, the heartbeat and the close codes. Connection has them: CON-1 to CON-54.
-- the groups, the commits and the application messages. End-to-end encryption has them: ENC-1 to ENC-90.
+- the groups, the commits and the application messages. End-to-end encryption has them: ENC-2 to ENC-90.
 - the registration of a device and the push payload. Push notifications has them: PSH-1 to PSH-49.
 - the rules for logs and secrets. Security controls has them: SEC-1 to SEC-36.
 
