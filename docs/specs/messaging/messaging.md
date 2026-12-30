@@ -226,6 +226,10 @@ Table 4: The codes of an error frame
 
 A publish request that a member sends over HTTP gets the same status for the same check.
 
+For an account, the member of a publish request over HTTP is a client device of the account of the connection token.
+The gateway finds the device whose key package has the signature key of the `cnf.jkt` claim of the token.
+A token whose `cnf.jkt` names no device of its account gets status 403.
+
 ## 5. Requirements
 
 ### Publish requests
