@@ -247,7 +247,7 @@ A request that the package refuses to send gives no answer, and a network error 
 - **PSH-14** If a provider answers with the reason `unregistered`, the gateway must remove the registration of the device.
 - **PSH-15** The gateway must not send a push notification again after the reason `rejected`.
 - **PSH-16** If the result is `unknown` or the reason is `error`, the gateway must try again after 1, 2, 4, 8 and 16 seconds.
-- **PSH-17** The gateway must stop after five attempts for one push notification.
+- **PSH-17** The gateway must stop after the fifth retry for one push notification.
 - **PSH-18** If a provider answers with the reason `rate_limited`, the gateway must wait for the time of its `Retry-After` header.
 - **PSH-49** The gateway must not send a push notification to a device of a revoked account.
 

@@ -139,6 +139,9 @@ The session of the committer proves the identity of the committer, and the membe
 The gateway answers a commit for a known group with a `commit_result` frame.
 The frame carries the new epoch for an accepted commit and the code of the failed check for a rejected commit.
 The gateway answers a commit for an unknown group, or a malformed `commit` frame, with an `error` frame.
+A malformed `commit` frame is not a JSON object with the keys `commit` and `welcomes`.
+A `commit` frame whose `commit` is not a public MLS commit message is also malformed.
+The gateway answers a malformed `commit` frame with an `error` frame with the code `bad_request`.
 
 ### 4.5 The application messages
 
@@ -228,7 +231,7 @@ The number ENC-1 is out of use.
 - **ENC-43** The gateway must reject a group whose kind is not `device`, `service` or `conversation`.
 - **ENC-44** The gateway must reject a group of a kind whose accounts or service do not permit the creator.
 - **ENC-45** The gateway must keep at most one unbroken group for each device account, account and service, and pair of accounts.
-- **ENC-46** The gateway must answer with an `error` frame a member that creates more than 10 groups per minute.
+- **ENC-46** The gateway must answer with an `error` frame a member that sends more than 10 `create_group` frames per minute.
 - **ENC-47** The gateway must store the current epoch and the members of each group.
 - **ENC-48** The gateway must answer a `create_group` frame with a `group_created` frame that carries the group identifier and the epoch.
 
