@@ -151,7 +151,7 @@ The gateway tries again after the result `unknown` and after the reasons `error`
 It waits 1, 2, 4, 8 and 16 seconds between the attempts.
 For the reason `rate_limited`, the gateway waits for the time of the `Retry-After` header of the provider.
 If the provider sends no `Retry-After` header, the gateway uses the same wait times.
-After the fifth attempt the gateway stops and records the failure.
+After the fifth retry the gateway stops and records the failure.
 
 ### 4.7 Collapse
 
