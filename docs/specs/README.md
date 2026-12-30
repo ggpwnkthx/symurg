@@ -18,6 +18,7 @@ Read them in this sequence.
 | `messaging/messaging.md` | The publish request, the queue, the receipts and the push fallback | The builder of the gateway and of a publisher |
 | `encryption/end-to-end-encryption.md` | The device public keys, the envelope, the history copies and the key handover | The builder of the gateway and of a client |
 | `push/push-notifications.md` | The devices, the adapters, the push payload and the retries | The builder of the gateway and of a client |
+| `web-app/web-app.md` | The Home Screen, the permission, the subscription and the notification of the web app | The builder of the web app and the person who tests it on an iPhone |
 | `security/security-controls.md` | The secrets, the logs, the audit events and the revocation | The builder of the gateway and its reviewer |
 | `operations/service-operations.md` | The configuration, the health answers, the metrics and the shutdown | The builder of the gateway and its operator |
 
@@ -47,6 +48,7 @@ The specifications are a draft for review.
 The writer did not run the verification procedures, because the product does not exist yet.
 The project owner answered the questions of the first draft, and every row of `decisions.md` has the status `Decided`.
 The project owner has not yet reviewed the other rows.
+The procedures of Web app that name an iPhone need a person with an iPhone.
 
 ## Rules
 

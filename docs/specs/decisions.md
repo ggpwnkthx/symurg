@@ -1,8 +1,9 @@
 # Decisions
 
 This file lists the decisions that the requirements contain.
-The project owner answered the questions of the first draft, and the rows with the basis `Statement of the project owner` come from those answers.
-The orchestrator accepted the recommendations of the writer for the other rows.
+The project owner answered the questions of the first draft and then asked for the `web-push` package and a Home Screen flow on iOS.
+The rows with the basis `Statement of the project owner` come from those answers and that request.
+The orchestrator made the rows with the basis `Decision of the orchestrator` and accepted the recommendations of the writer for the other rows.
 The project owner can change each decision.
 
 Each row gives the basis of its decision, thus a reader can see who made it.
@@ -13,7 +14,7 @@ The column "Status" has one of these values:
 - "Needs the project owner". Only the project owner can decide the question. The row names the requirement that holds until then.
 
 If a decision changes, change the requirements that the row names, then write the new date in the last column.
-A number in this file does not change. The next free number is D-34.
+A number in this file does not change. The next free number is D-55.
 
 The column "Basis" gives the reason of each decision:
 
@@ -69,6 +70,16 @@ The column "Basis" gives the reason of each decision:
 | D-20 | The gateway stores device tokens in encrypted form. | Design rule 2. A copy of the data directory then gives no device token. | PSH-23 of Push notifications. | Decided 2026-12-30 |
 | D-21 | The push payload shows a generic text by default, and a sender can give a display text of at most 128 characters for a message. | Statement of the project owner. The project owner named the default and the option for each message. | PSH-11, PSH-12 and PSH-24 to PSH-27 of Push notifications. | Decided 2026-12-30 |
 | D-22 | The platforms are APNs, FCM and Web Push. | Statement of the project owner. The project owner named iOS, Android and Web Push. | PSH-3 of Push notifications. | Decided 2026-12-30 |
+| D-34 | The gateway sends every Web Push notification with the `web-push` package, which encrypts the payload and signs the VAPID request. | Statement of the project owner. The project owner asked for the npm package `web-push`. | PSH-21 and PSH-35 of Push notifications. | Decided 2026-12-30 |
+| D-39 | The gateway accepts a web push subscription as a token with `endpoint` and `keys`, and it stores the token in that shape. It accepts `expirationTime` and ignores it. | Recommendation of the writer of the specification. The package rejects the flat shape of the first draft, and a browser sends the standard shape. | PSH-28 to PSH-30 of Push notifications. | Decided 2026-12-30 |
+| D-40 | The gateway checks a web push endpoint at registration and again before each send: the scheme is `https`, the host is in the allowlist and is not an IP address, and no resolved address is private, loopback or link-local. | Recommendation of the writer of the specification. The package checks none of these, and a host can resolve to another address after the registration. | PSH-19, PSH-20 and PSH-31 to PSH-34 of Push notifications. | Decided 2026-12-30 |
+| D-41 | The gateway maps each answer of a Web Push request to a result as table 2 of Push notifications gives it, takes the wait time of `rate_limited` from the `Retry-After` header of the answer and ends a request that is inactive for 10 seconds. | Recommendation of the writer of the specification. The package classifies no answer, and the mapping follows RFC 8030 and the status table of Apple. | PSH-39 and PSH-43 to PSH-44 of Push notifications. | Decided 2026-12-30 |
+| D-42 | The gateway sends the seconds until the expiry of the message as the `TTL` header, the urgency `high` and a payload of at most 3993 bytes. | Recommendation of the writer of the specification. The package checks no size and sends a default time to live of four weeks. A push notification tells a person about a new message, so it goes out with the highest urgency. | PSH-36 to PSH-38 of Push notifications. | Decided 2026-12-30 |
+| D-43 | The gateway sends the topic as the `Topic` header of a Web Push notification only if the topic matches `[A-Za-z0-9_-]{1,32}`. Otherwise it sends no `Topic` header, and two topics never share one header. | Recommendation of the writer of the specification. A topic of Messaging can contain a dot and can be longer than 32 characters, and the package refuses such a header. | PSH-22, PSH-41 and PSH-42 of Push notifications. | Decided 2026-12-30 |
+| D-44 | The gateway stops at start if the VAPID subject is not an `https` or `mailto` URL with a host other than `localhost`. | Recommendation of the writer of the specification. The package refuses another subject, and Apple refuses a subject on `localhost`. | PSH-40 of Push notifications. | Decided 2026-12-30 |
+| D-50 | The gateway rejects a web push subscription with status 400 if the `p256dh` does not decode to 65 bytes or the `auth` decodes to fewer than 16 bytes. | Decision of the orchestrator. The package refuses such a token at every send, so the gateway refuses it at registration. | PSH-28 of Push notifications. | Decided 2026-12-30 |
+| D-51 | If the check of a web push endpoint before a send fails, the gateway records the result `unknown`, sends no request and keeps the device registered. | Decision of the orchestrator. The retries then run the check again. | PSH-34 of Push notifications. | Decided 2026-12-30 |
+| D-52 | The gateway stops at start if the VAPID public key or private key is not base64url without padding, or if the public key does not decode to 65 bytes or the private key does not decode to 32 bytes. | Decision of the orchestrator. The package refuses a key with padding or with a character outside the base64url alphabet. | PSH-40 of Push notifications. | Decided 2026-12-30 |
 
 ## 5. Security controls
 
@@ -84,3 +95,19 @@ The column "Basis" gives the reason of each decision:
 | --- | --- | --- | --- | --- |
 | D-27 | The metrics are the nine metrics of Table 1 of Service operations, without an account identifier, a device identifier or an address. | Design rule 2. A metric is copied into dashboards and alerts. | OPS-7 and OPS-8 of Service operations. | Decided 2026-12-30 |
 | D-28 | The gateway reads the time for expiry, retries and rate limits from one replaceable clock. | Recommendation of the writer of the specification. A test can then show an expiry without a real wait. | OPS-10 of Service operations. | Decided 2026-12-30 |
+
+## 7. Web app
+
+| Number | Decision | Basis | Requirements | Status |
+| --- | --- | --- | --- | --- |
+| D-35 | An iOS user adds the website to the Home Screen, opens the web app from there and grants the notification permission there. | Statement of the project owner. The project owner asked for an easy way for iOS users. | WEB-7 to WEB-13 of Web app. | Decided 2026-12-30 |
+| D-36 | The web app is a minimal page for the proof of concept: install guidance, permission, subscription, device registration and the display of a notification. It is not a messaging client: no session, no message list and no sign-in. | Decision of the orchestrator. The proof of concept needs a page that receives one push notification and nothing more. | WEB-1 to WEB-27 of Web app. | Decided 2026-12-30 |
+| D-37 | The gateway serves the static files of the web app from its own origin. | Decision of the orchestrator. A page on the origin of the gateway needs no second server and no cross-origin request. | WEB-1 to WEB-3 of Web app. | Decided 2026-12-30 |
+| D-38 | The page gets its connection token from a field in which the person pastes one. | Decision of the orchestrator. The proof of concept has no sign-in. | WEB-18 and WEB-22 of Web app. | Decided 2026-12-30 |
+| D-45 | The gateway serves the page at `/`, the web app manifest at `/manifest.json`, the service worker at `/sw.js` with the scope `/`, two PNG icons and the VAPID public key at `/vapid-public-key.json`. The manifest has `display` `standalone`. | Recommendation of the writer of the specification. A service worker at the root covers the page, and a manifest with `display` `standalone` makes a Home Screen web app. | WEB-1 to WEB-6 of Web app. | Decided 2026-12-30 |
+| D-46 | The page finds iOS in the User-Agent string, treats `navigator.standalone` or the display mode `standalone` as installed, and shows the steps for the Home Screen in the state `install`. | Recommendation of the writer of the specification. iOS has no `beforeinstallprompt` event, so the page must find the state itself. | WEB-7 to WEB-9 of Web app. | Decided 2026-12-30 |
+| D-47 | A tap on the control `Enable notifications` asks for the notification permission and then subscribes and registers the device. The page shows the message of its state, and table 2 of Web app gives the seven states. | Recommendation of the writer of the specification. Apple asks for a gesture, and a page that fails in silence gives the person no way to continue. | WEB-10 to WEB-23 of Web app. | Decided 2026-12-30 |
+| D-48 | The page subscribes and registers the device again each time it opens. It removes a subscription that the browser refuses or that has expired, and then it subscribes again. | Recommendation of the writer of the specification. iOS has no `pushsubscriptionchange` event, and iOS can delete the data of a site that the person does not open for some time. | WEB-14, WEB-16 and WEB-20 of Web app. | Decided 2026-12-30 |
+| D-49 | The service worker shows a notification with the title `New message` for every push and focuses or opens the web app when the person taps it. | Recommendation of the writer of the specification. iOS revokes the permission of a web app that shows no notification. | WEB-24 to WEB-27 of Web app. | Decided 2026-12-30 |
+| D-53 | The page keeps its device key pair in the local storage of the browser and sends the same device public key with every registration as long as the stored key exists. | Decision of the orchestrator. A new key pair on every open would write a `device_key_changed` audit event each time. | WEB-19 of Web app. | Decided 2026-12-30 |
+| D-54 | In the states `token` and `failed` the page shows the token field and the control `Enable notifications`, and a tap on the control registers the device again. | Decision of the orchestrator. The person can then try again without a reload. | WEB-22 and WEB-23 of Web app. | Decided 2026-12-30 |

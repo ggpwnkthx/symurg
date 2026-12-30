@@ -24,7 +24,7 @@ This specification does not include:
 
 - the handshake, the heartbeat and the close codes. Connection has them: CON-1 to CON-37.
 - the envelope, the device public keys and the history copies. End-to-end encryption has them: ENC-1 to ENC-25.
-- the registration of a device and the push payload. Push notifications has them: PSH-1 to PSH-27.
+- the registration of a device and the push payload. Push notifications has them: PSH-1 to PSH-44.
 - the storage of secrets and the rules for logs. Security controls has them: SEC-1 to SEC-23.
 
 ## 3. Terms
