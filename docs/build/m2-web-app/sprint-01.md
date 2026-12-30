@@ -34,6 +34,7 @@ Expected: exit code 0; exit code 0
 - D5: The gateway signs the person in with a bound connection token and keeps it in memory (M2-S1-T07, M2-S1-T07b, M2-S1-T07c)
 - D6: The demonstration script shows a notification from a publish request (M2-S1-T08)
 - D7: The gateway tells the page whether it has a sign-in session (M2-S1-T09)
+- D8: The gateway redirects a failed sign-in to /?signin=failed and the page shows it (M2-S1-T02b, M2-S1-T07c, M2-S1-T09)
 
 ## Tasks
 
@@ -309,7 +310,9 @@ Expected: `4 pass`, `0 fail`; exit code 0
   - `WebappFile` in `src/webapp/routes.ts`: `interface WebappFile { path: string; contentType: string; body: Uint8Array }`
   - `loadWebappFiles` in `src/webapp/routes.ts`: `loadWebappFiles(dir: string): Promise<Map<string, WebappFile>>`
   - `webappRoutes` in `src/webapp/routes.ts`: `webappRoutes(config: Config, files: Map<string, WebappFile>): Route[]`
-- Uses: none
+- Uses:
+  - `Config` in `src/config.ts`: `interface Config // every setting of the gateway with its default` (M1-S1-T02)
+  - `Route` in `src/http/router.ts`: `interface Route { method: string; path: string; handler: Handler }` (M1-S1-T05)
 
 **Goal.** The gateway serves the page, the script, the manifest, the service worker, the icons and the VAPID public key. Every file has the security headers of the specification.
 
@@ -357,7 +360,12 @@ Expected: `5 pass`, `0 fail`; exit code 0
   - `createSigninSessions` in `src/webapp/signin.ts`: `createSigninSessions(clock: Clock, random: (bytes: number) => Uint8Array): SigninSessions`
   - `sessionOf` in `src/webapp/signin.ts`: `sessionOf(request: Request, sessions: SigninSessions): SigninSession | undefined`
   - `signinRoutes` in `src/webapp/signin.ts`: `signinRoutes(sessions: SigninSessions, config: Config, keys: IssuerKeys, fetchFn: typeof fetch, random: (bytes: number) => Uint8Array, clock: Clock): Route[]`
-- Uses: none
+- Uses:
+  - `Clock` in `src/clock.ts`: `interface Clock { now(): number }` (M1-S1-T01)
+  - `Config` in `src/config.ts`: `interface Config // every setting of the gateway with its default` (M1-S1-T02)
+  - `Route` in `src/http/router.ts`: `interface Route { method: string; path: string; handler: Handler }` (M1-S1-T05)
+  - `IssuerKeys` in `src/auth/issuer.ts`: `interface IssuerKeys { keys(kid: string): Promise<Outcome<CryptoKey[]>>; refresh(): Promise<Outcome<void>>; sweep(): Promise<void>; readable(): boolean }` (M1-S1-T06)
+  - `TokenClaims` in `src/auth/tokens.ts`: `interface TokenClaims { subject: string; audience: string; scopes: string[]; expiresAt: number; notBefore: number; jkt: string }` (M1-S1-T07)
 
 **Goal.** The gateway signs the person in with the authorization code flow of the token issuer. The connection token stays in the memory of the gateway, and the browser receives only a cookie.
 
@@ -407,6 +415,7 @@ Expected: `8 pass`, `0 fail`; exit code 0
 - Gives:
   - `createProof` in `src/auth/dpop.ts`: `createProof(key: CryptoKey, method: string, url: string, token: string | undefined, clock: Clock, random: (bytes: number) => Uint8Array): Promise<string>`
 - Uses:
+  - `Clock` in `src/clock.ts`: `interface Clock { now(): number }` (M1-S1-T01)
   - `jwkThumbprint` in `src/auth/dpop.ts`: `jwkThumbprint(jwk: JsonWebKey): Promise<string>` (M1-S1-T08)
   - `verifyToken` in `src/auth/tokens.ts`: `verifyToken(token: string, config: Config, keys: IssuerKeys, clock: Clock): Promise<Outcome<TokenClaims>>` (M1-S1-T07)
 
@@ -442,7 +451,7 @@ Expected: `3 pass`, `0 fail`; exit code 0
 
 ### M2-S1-T07c Handle a failed sign-in request
 
-- Size: small
+- Size: medium
 - Depends on: M2-S1-T07, M2-S1-T07b
 - Implements: WEB-43, WEB-44, WEB-45
 - Secondary: SEC-26
@@ -450,17 +459,23 @@ Expected: `3 pass`, `0 fail`; exit code 0
 - Files: change `src/webapp/signin.ts`; change `src/server.ts`; change `tests/issuer.ts`; create `tests/webapp-signin-failure.test.ts`
 - Gives:
   - `signinRoutes` in `src/webapp/signin.ts`: `signinRoutes(sessions: SigninSessions, config: Config, keys: IssuerKeys, fetchFn: typeof fetch, random: (bytes: number) => Uint8Array, clock: Clock, revocations: Revocations): Route[]`
-- Uses: none
+- Uses:
+  - `Clock` in `src/clock.ts`: `interface Clock { now(): number }` (M1-S1-T01)
+  - `Config` in `src/config.ts`: `interface Config // every setting of the gateway with its default` (M1-S1-T02)
+  - `Route` in `src/http/router.ts`: `interface Route { method: string; path: string; handler: Handler }` (M1-S1-T05)
+  - `IssuerKeys` in `src/auth/issuer.ts`: `interface IssuerKeys { keys(kid: string): Promise<Outcome<CryptoKey[]>>; refresh(): Promise<Outcome<void>>; sweep(): Promise<void>; readable(): boolean }` (M1-S1-T06)
+  - `Revocations` in `src/auth/revocation.ts`: `interface Revocations { revoke(account: string): Promise<void>; remove(account: string): Promise<void>; isRevoked(account: string): Promise<boolean>; list(): Promise<string[]> }` (M1-S1-T10)
+  - `SigninSessions` in `src/webapp/signin.ts`: `interface SigninSessions { create(token: string, claims: TokenClaims): string; get(id: string): SigninSession | undefined; remove(id: string): void; size(): number }` (M2-S1-T07)
 
 **Goal.** The gateway gives the token request of the sign-in a timeout and makes no second attempt. A failed token request and a revoked account create no sign-in session.
 
 **Steps**
-1. Change `src/webapp/signin.ts`: the route `GET /auth/callback` makes one attempt at the token endpoint and does not retry it. The token request carries the signal of `AbortSignal.timeout(10000)`.
-2. If the token endpoint does not answer in 10 seconds, or if it answers with a status that is not 200, the callback creates no sign-in session and sets no cookie. The callback then answers status 302 with the `Location` `/?signin=failed`.
+1. Change `src/webapp/signin.ts`: the route `GET /auth/callback` makes one attempt at the token endpoint and does not retry it. The token request carries the signal of `AbortSignal.timeout(config.signinTimeoutSeconds * 1000)`. The route reads the setting `SIGNIN_TIMEOUT_SECONDS` from the configuration.
+2. If the token request fails before an answer, if the token endpoint does not answer in `signinTimeoutSeconds` seconds, or if it answers with a status that is not 200, the callback creates no sign-in session and sets no cookie. The callback then answers status 302 with the `Location` `/?signin=failed`.
 3. The callback removes the sign-in request and its key from memory when it creates no sign-in session.
 4. The callback asks the revocations whether the account of the connection token is revoked before it creates the sign-in session. A revoked account gets status 403, and the callback creates no sign-in session and sets no cookie.
 5. Change `src/server.ts`: it passes the revocations to `signinRoutes`.
-6. Change `tests/issuer.ts`: an option makes the token endpoint answer with status 500, and another option makes it never answer. The token endpoint counts the token requests that it receives.
+6. Change `tests/issuer.ts`: an option makes the token endpoint answer with status 500, another option makes it never answer, and a third option makes it refuse the connection. The token endpoint counts the token requests that it receives.
 
 **Tests**
 
@@ -470,6 +485,7 @@ Expected: `3 pass`, `0 fail`; exit code 0
 | `WEB-44: the token request ends after 10 seconds` | same | With a test issuer whose token endpoint does not answer, the token request ends 10 seconds after it starts, and the callback creates no sign-in session. The test sets a timeout of 15 seconds. |
 | `WEB-45: an error answer redirects to the failed sign-in` | same | With a test issuer whose token endpoint answers with status 500, the answer of the callback has status 302, the `Location` `/?signin=failed` and no `Set-Cookie` header. |
 | `WEB-45: a timeout redirects to the failed sign-in` | same | With a test issuer whose token endpoint does not answer, the answer of the callback has status 302, the `Location` `/?signin=failed` and no `Set-Cookie` header. |
+| `WEB-45: a refused connection redirects to the failed sign-in` | same | With a test issuer whose token endpoint refuses the connection, the answer of the callback has status 302, the `Location` `/?signin=failed` and no `Set-Cookie` header. |
 | `SEC-26: a callback for a revoked account gets 403` | same | After the revocation of the account of the connection token, the callback answers status 403, sets no cookie and creates no sign-in session. |
 
 **Acceptance**
@@ -479,7 +495,7 @@ bun test tests/webapp-signin-failure.test.ts
 bun run check
 ```
 
-Expected: `5 pass`, `0 fail`; exit code 0
+Expected: `6 pass`, `0 fail`; exit code 0
 
 **Done when**
 - [ ] The gateway sends no second request to the token endpoint.
@@ -496,6 +512,13 @@ Expected: `5 pass`, `0 fail`; exit code 0
 - Gives:
   - `registrationRoute` in `src/webapp/signin.ts`: `registrationRoute(sessions: SigninSessions, devices: Devices, checks: DeviceChecks, revocations: Revocations, audit: Audit, config: Config): Route[]`
 - Uses:
+  - `Config` in `src/config.ts`: `interface Config // every setting of the gateway with its default` (M1-S1-T02)
+  - `Audit` in `src/log/logger.ts`: `type Audit = (event: AuditEvent, account: string, address: string, result: string) => void` (M1-S1-T03)
+  - `Route` in `src/http/router.ts`: `interface Route { method: string; path: string; handler: Handler }` (M1-S1-T05)
+  - `Revocations` in `src/auth/revocation.ts`: `interface Revocations { revoke(account: string): Promise<void>; remove(account: string): Promise<void>; isRevoked(account: string): Promise<boolean>; list(): Promise<string[]> }` (M1-S1-T10)
+  - `Devices` in `src/devices/devices.ts`: `interface Devices extends DeviceReader { register(account: string, input: RegisterInput): Promise<Outcome<RegisterResult>>; remove(account: string, deviceId: string): Promise<boolean>; touch(account: string, deviceId: string): Promise<void> }` (M1-S2-T01)
+  - `DeviceChecks` in `src/devices/routes.ts`: `interface DeviceChecks { subscription(value: unknown): Outcome<unknown>; endpoint(endpoint: string): Promise<Outcome<void>> }` (M1-S5-T04)
+  - `SigninSessions` in `src/webapp/signin.ts`: `interface SigninSessions { create(token: string, claims: TokenClaims): string; get(id: string): SigninSession | undefined; remove(id: string): void; size(): number }` (M2-S1-T07)
   - `sessionOf` in `src/webapp/signin.ts`: `sessionOf(request: Request, sessions: SigninSessions): SigninSession | undefined` (M2-S1-T07)
 
 **Goal.** The gateway registers a notifier for the account of a sign-in session with the checks and the storage of the device path. A script shows a notification from a publish request to the service worker.
@@ -541,13 +564,17 @@ Expected: `8 pass`, `0 fail`; `notification shown with title New message`; exit 
 ### M2-S1-T09 Tell the page whether it has a sign-in session
 
 - Size: small
-- Depends on: M2-S1-T02, M2-S1-T06, M2-S1-T07
+- Depends on: M2-S1-T02, M2-S1-T02b, M2-S1-T06, M2-S1-T07
 - Implements: WEB-42, WEB-46
 - Read: docs/specs/web-app/web-app.md section 4.4 "The states of the page"; docs/specs/web-app/web-app.md section 4.2 "The sign-in"
 - Files: change `src/webapp/routes.ts`; change `src/server.ts`; change `tests/webapp-files.test.ts`; create `tests/webapp-session.test.ts`
 - Gives:
   - `webappRoutes` in `src/webapp/routes.ts`: `webappRoutes(config: Config, files: Map<string, WebappFile>, sessions: SigninSessions): Route[]`
 - Uses:
+  - `Config` in `src/config.ts`: `interface Config // every setting of the gateway with its default` (M1-S1-T02)
+  - `Route` in `src/http/router.ts`: `interface Route { method: string; path: string; handler: Handler }` (M1-S1-T05)
+  - `WebappFile` in `src/webapp/routes.ts`: `interface WebappFile { path: string; contentType: string; body: Uint8Array }` (M2-S1-T06)
+  - `SigninSessions` in `src/webapp/signin.ts`: `interface SigninSessions { create(token: string, claims: TokenClaims): string; get(id: string): SigninSession | undefined; remove(id: string): void; size(): number }` (M2-S1-T07)
   - `sessionOf` in `src/webapp/signin.ts`: `sessionOf(request: Request, sessions: SigninSessions): SigninSession | undefined` (M2-S1-T07)
 
 **Goal.** The answer of the path `/` tells the page whether the request has a sign-in session, and whether the token request of the sign-in failed. The page can then show the state `signin`, the state `signin_failed` or the state of a session.
@@ -568,7 +595,7 @@ Expected: `8 pass`, `0 fail`; `notification shown with title New message`; exit 
 | `WEB-42: a request with a session gets the state yes` | same | After a sign-in through `/auth/login` and `/auth/callback`, a `GET` request to `/` with the cookie `__Host-session` has status 200, and the body holds `name="signin-session" content="yes"`. |
 | `WEB-42: an unknown cookie gets the state no` | same | A `GET` request to `/` with the cookie `__Host-session=unknown-id` has status 200, and the body holds `name="signin-session" content="no"`. |
 | `WEB-42: the answer of the page is not stored` | same | The answer of a `GET` request to `/` has the header `Cache-Control: no-store`. |
-| `WEB-46: the query signin=failed tells the page that the token request failed` | same | A `GET` request to `/?signin=failed` without a cookie has status 200, and the body holds `name="signin-failed" content="yes"` and `name="signin-session" content="no"`. A `GET` request to `/` with the cookie of a session holds `name="signin-failed" content="no"`. |
+| `WEB-46: the query signin=failed tells the page that the token request failed` | same | A `GET` request to `/?signin=failed` without a cookie has status 200, and the body holds `name="signin-failed" content="yes"` and `name="signin-session" content="no"`. A `GET` request to `/` with the cookie of a session holds `name="signin-failed" content="no"`. A `GET` request to `/?signin=failed` with the cookie of a sign-in session holds `name="signin-failed" content="no"`. |
 
 **Acceptance**
 
