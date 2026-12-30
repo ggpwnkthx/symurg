@@ -91,8 +91,8 @@ The person ends the sign-in with `POST /auth/logout`, and the gateway deletes th
 The gateway makes one attempt at the token endpoint and does not retry it.
 The gateway ends the token request if the token endpoint does not answer in 10 seconds.
 If the token endpoint does not answer in time or answers with an error, the gateway creates no sign-in session.
-The gateway then redirects the person to `/`.
-The gateway tells the page at `/` that the token request of the sign-in failed.
+The gateway then redirects the person to `/?signin=failed`.
+The gateway tells the page at `/` that the token request failed when the query holds `signin=failed`.
 
 ### 4.3 The Home Screen on iOS
 
@@ -116,7 +116,7 @@ The page treats the web app as installed if `navigator.standalone` is true or th
 The page is in one of the states of table 2.
 The page uses the first row of table 2 whose condition is true.
 The gateway tells the page whether it has a sign-in session when it serves the page at `/`.
-The gateway also tells the page at `/` whether the token request of the sign-in failed.
+The gateway also tells the page at `/` that the token request failed when the query holds `signin=failed`.
 The page cannot read the cookie, because the cookie is `HttpOnly`.
 A browser has the Push API if `Notification` is defined, `navigator.serviceWorker` exists and `PushManager` exists in `window`.
 
@@ -194,8 +194,8 @@ Thus the service worker shows a notification for every `push` event, also for a 
 - **WEB-42** The gateway must tell the page at `/` whether the request has a valid sign-in session.
 - **WEB-43** The gateway must make one attempt at the token endpoint of the sign-in and must not retry it.
 - **WEB-44** If the token endpoint does not answer in 10 seconds, the gateway must end the token request.
-- **WEB-45** If the token endpoint times out or answers with an error, the gateway must redirect the person to `/`.
-- **WEB-46** The gateway must tell the page at `/` that the token request of the sign-in failed.
+- **WEB-45** If the token endpoint times out or answers with an error, the gateway must redirect the person to `/?signin=failed`.
+- **WEB-46** The gateway must tell the page at `/` that the token request failed when the query holds `signin=failed`.
 
 ### The states of the page
 
@@ -261,8 +261,8 @@ A procedure that subscribes or sends a push notification also needs network acce
 | WEB-42 | Send a `GET` request to `/` without a cookie. Make sure that the answer tells the page that it has no sign-in session. Sign in through `/auth/login` with a test issuer and send a `GET` request to `/` with the cookie `__Host-session`. Make sure that the answer tells the page that it has a sign-in session. |
 | WEB-43 | Sign in through `/auth/login` with a test issuer whose token endpoint answers with status 500. Read the request log of the test issuer. Make sure that the log holds one token request. |
 | WEB-44 | Sign in through `/auth/login` with a test issuer whose token endpoint does not answer. Read the times in the log of the gateway. Make sure that the token request ends 10 seconds after it starts. |
-| WEB-45 | Sign in through `/auth/login` with a test issuer whose token endpoint answers with status 500. Make sure that the gateway redirects the person to `/`. Repeat with a test issuer whose token endpoint does not answer. Make sure that the gateway redirects the person to `/`. |
-| WEB-46 | Sign in through `/auth/login` in a desktop browser with a test issuer whose token endpoint answers with status 500. Read the answer of `/`. Make sure that the answer tells the page that the token request of the sign-in failed. |
+| WEB-45 | Sign in through `/auth/login` with a test issuer whose token endpoint answers with status 500. Make sure that the gateway redirects the person to `/?signin=failed`. Repeat with a test issuer whose token endpoint does not answer. Make sure that the gateway redirects the person to `/?signin=failed`. |
+| WEB-46 | Send a `GET` request to `/?signin=failed`. Make sure that the answer tells the page that the token request failed. Send a `GET` request to `/`. Make sure that the answer does not tell the page that the token request failed. |
 | WEB-7 | On an iPhone with iOS 16.4 or later, sign in and open the web app from the Home Screen. Make sure that the page shows the control `Enable notifications` and no install message. |
 | WEB-8 | On an iPhone with iOS 16.4 or later, open the page in a Safari tab. Make sure that the page shows `Add this website to your Home Screen, then open it from there.` and no control. Repeat on an iPad with iPadOS 16.4 or later. Make sure that the page shows the same message. |
 | WEB-9 | Open the page in a desktop browser without the Push API. Make sure that the page shows `This browser cannot receive push notifications.` and no control. |

@@ -102,6 +102,8 @@ A member sends a message with a `publish` frame on its open session.
 The frame has the same keys and the key `id` for the request identifier.
 The gateway applies the same checks to both, and the sender of a `publish` frame is the member of the session.
 
+In a publish request and in a `publish` frame, the value of `message` is the base64url text of the application message.
+
 ### 4.3 The publish policy
 
 The publish policy is a list of rules for services.
@@ -178,6 +180,7 @@ Thus a member can receive one event more than one time, and it processes the eve
 
 The key `kind` of an `event` frame is `message`, `commit` or `welcome`.
 An `event` frame of a commit or a welcome carries the commit or the welcome in the key `payload`.
+An `event` frame of a message carries the base64url text of the application message in the key `message`.
 
 ### 4.9 Sequence numbers
 
