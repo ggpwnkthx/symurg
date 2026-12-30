@@ -65,6 +65,8 @@ The platform is `apns`, `fcm` or `webpush`.
 For the platform `webpush`, the value of `token` is the web push subscription.
 The subscription is a JSON object with the key `endpoint` and the key `keys`.
 The `keys` object holds the `p256dh` key and the `auth` secret of the browser.
+The `p256dh` key decodes to 65 bytes and the `auth` secret decodes to at least 16 bytes.
+The gateway checks both lengths at registration, because the package refuses another length at every send.
 The subscription can also carry the key `expirationTime`, and the gateway ignores it.
 The gateway keeps the `endpoint` and the `keys` object as the device token.
 The client generates the device identifier and keeps it on the device.
@@ -86,6 +88,10 @@ The gateway sends every push notification through the adapter of the platform of
 The first release has adapters for APNs, FCM and Web Push.
 The configuration gives the credentials of each provider.
 For Web Push the credentials are the VAPID subject, the VAPID public key and the VAPID private key.
+The subject is valid if it is an `https` or `mailto` URL with a host other than `localhost`.
+The public key is valid if it decodes to 65 bytes.
+The private key is valid if it decodes to 32 bytes.
+The gateway checks the three settings at start, because the package refuses an invalid setting at every send.
 The Web Push adapter sends every push notification with the `web-push` package.
 The package encrypts the payload with the keys of the subscription and signs the request with the VAPID private key.
 A platform without a configured adapter is not permitted at registration.
@@ -153,6 +159,9 @@ An entry of the allowlist is a host name or a pattern that starts with `*.`.
 For an iPhone the allowlist holds `*.push.apple.com`.
 The gateway runs the check when a device registers and again before each send.
 The second check finds a host that resolves to another address after the registration.
+If the check fails before a send, the gateway sends no request and records the result `unknown`.
+The gateway then tries again, and each attempt runs the check again.
+The device stays registered.
 
 ### 4.9 The Web Push request
 
@@ -219,13 +228,13 @@ A request that the package refuses to send gives no answer, and a network error 
 
 - **PSH-19** The gateway must reject a web push subscription whose endpoint host is not in the configured allowlist.
 - **PSH-20** The gateway must reject a web push subscription whose endpoint resolves to a private, loopback or link-local address.
-- **PSH-28** The gateway must reject a web push subscription whose token has no `endpoint` or no `keys` object with `p256dh` and `auth`.
+- **PSH-28** The gateway must reject a web push subscription without `endpoint`, a `p256dh` of 65 bytes or an `auth` of at least 16 bytes, with status 400.
 - **PSH-29** The gateway must accept a web push subscription that carries the key `expirationTime`.
 - **PSH-30** The gateway must store the device token of a web push device as the `endpoint` and the `keys` object of the subscription.
 - **PSH-31** The gateway must reject a web push subscription whose endpoint scheme is not `https`.
 - **PSH-32** The gateway must reject a web push subscription whose endpoint host is an IP address.
 - **PSH-33** The gateway must check the endpoint of a web push device again before each send.
-- **PSH-34** If the endpoint check fails before a send, the gateway must not send the push notification.
+- **PSH-34** If the endpoint check fails before a send, the gateway must record the result `unknown` and send no request.
 
 ### Web Push requests
 
@@ -246,7 +255,7 @@ A request that the package refuses to send gives no answer, and a network error 
 
 ### Configuration of Web Push
 
-- **PSH-40** The gateway must stop at start if the VAPID subject is not an `https` or `mailto` URL with a host other than `localhost`.
+- **PSH-40** The gateway must stop at start if the VAPID subject, public key or private key is not valid.
 
 ### Storage of device tokens
 
@@ -289,19 +298,19 @@ In a procedure, a web push subscription is a token with the `endpoint` of the pr
 | PSH-21 | Register a device with the platform `webpush` and a valid subscription. Publish a message to its account. Make sure that the test push service receives a payload that it can decrypt with the keys of the subscription. |
 | PSH-22 | Register a device with the platform `apns`. Publish a message to its account on topic `alerts`. Make sure that the request to the provider has the header `apns-collapse-id` with the value `alerts`. |
 | PSH-23 | Register a device with the token `token-marker-1`. Read the data directory of the gateway. Make sure that the stored bytes do not contain `token-marker-1`. |
-| PSH-28 | Send a device registration with the platform `webpush` and a token without the key `keys`. Make sure that the gateway answers with status 400. |
+| PSH-28 | Send a device registration with the platform `webpush` and a token without the key `keys`. Send one with a `p256dh` of 64 bytes. Send one with an `auth` of 15 bytes. Make sure that the gateway answers each registration with status 400. |
 | PSH-29 | Send a device registration with the platform `webpush`, a valid subscription and `expirationTime` 1. Make sure that the gateway answers with status 201. |
 | PSH-30 | Register a device with the platform `webpush` and a valid subscription. Read the device token in the data directory. Make sure that the token has the `endpoint` and a `keys` object with `p256dh` and `auth`. |
 | PSH-31 | Configure an allowlist with the host `fcm.googleapis.com`. Register a device with the platform `webpush` and the endpoint `http://fcm.googleapis.com/push`. Make sure that the gateway answers with status 400. |
 | PSH-32 | Configure an allowlist that contains `127.0.0.1`. Register a device with the platform `webpush` and the endpoint `https://127.0.0.1/push`. Make sure that the gateway answers with status 400. |
 | PSH-33 | Configure an allowlist with the host of the test push service. Register a device with the platform `webpush` and a subscription of that host. Publish a message to its account. Start the gateway again with an allowlist without that host. Publish another message. Make sure that the test push service receives the first request and no second request. |
-| PSH-34 | Configure an allowlist with the host of the test push service. Register a device with the platform `webpush` and a subscription of that host. Start the gateway again with an allowlist without that host. Publish a message to its account. Make sure that the test push service receives no request. |
+| PSH-34 | Configure an allowlist with the host of the test push service. Register a device with the platform `webpush` and a subscription of that host. Start the gateway again with an allowlist without that host. Publish a message to its account. Make sure that the test push service receives no request, the gateway records the result `unknown` and the device stays registered. |
 | PSH-35 | Register a device with the platform `webpush` and a valid subscription. Publish a message to its account. Make sure that the request to the test push service has the header `content-encoding` `aes128gcm` and an `authorization` header that starts with `vapid t=`. |
 | PSH-36 | Publish a message with a display text of 128 characters on a topic of 64 characters to a web push device. Decrypt the recorded payload with the keys of the subscription. Make sure that the payload has at most 3993 bytes. |
 | PSH-37 | Publish a message with a time to live of 60 seconds to a web push device. Make sure that the header `TTL` of the request to the test push service is `60` or `59`. |
 | PSH-38 | Publish a message to a web push device. Make sure that the request to the test push service has the header `Urgency` with the value `high`. |
 | PSH-39 | Configure the test push service to accept the connection and send no answer. Publish a message to a web push device. Make sure that the gateway ends the request after 10 seconds and records the result `unknown`. |
-| PSH-40 | Start the gateway with the VAPID subject `https://localhost`. Make sure that the gateway stops and the output names the setting. |
+| PSH-40 | Start the gateway with the VAPID subject `https://localhost`. Make sure that the gateway stops and the output names the setting. Start the gateway with a VAPID public key of 64 bytes. Make sure that the gateway stops and the output names the setting. Start the gateway with a VAPID private key of 31 bytes. Make sure that the gateway stops and the output names the setting. |
 | PSH-41 | Publish a message on the topic `team.alerts` to a web push device. Make sure that the request to the test push service has no `Topic` header. |
 | PSH-42 | Publish a message on the topic `team.alerts` and a message on the topic `team-alerts` to one web push device. Make sure that the first request has no `Topic` header and the second request has the header `team-alerts`. |
 | PSH-44 | Configure the test push service to answer with status 429 and the header `Retry-After: 20`. Publish a message to a web push device. Make sure that the gateway sends the request again after 20 seconds. |

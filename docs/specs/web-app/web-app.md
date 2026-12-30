@@ -21,7 +21,7 @@ This specification includes:
 This specification does not include:
 
 - the checks and the storage of a device registration. Push notifications has them: PSH-1 to PSH-9.
-- the push payload and the sending of a push notification. Push notifications has them: PSH-10 to PSH-45.
+- the push payload and the sending of a push notification. Push notifications has them: PSH-10 to PSH-44.
 - the check of the connection token. Connection has it: CON-6 to CON-12.
 - the format, the queue and the delivery of messages. Messaging has them: MSG-1 to MSG-44.
 - a session, a message list and a sign-in. No specification includes them.
@@ -109,7 +109,8 @@ The page gets its connection token from a field in which the person pastes one.
 It sends the web push subscription as the `token` of a device registration with the platform `webpush`.
 It sends the connection token in the `Authorization` header, the device identifier and a device public key of 32 bytes.
 The page generates an X25519 key pair for the device public key.
-It keeps its device identifier in the local storage of the browser.
+It keeps its device identifier and its device key pair in the local storage of the browser.
+It sends the same device public key with every registration as long as the stored key exists.
 Each time the page opens with the permission `granted`, it asks the browser for a subscription and registers the device again.
 The browser gives the existing subscription if it has the same options.
 The browser refuses the request if a subscription with other options exists.
@@ -119,6 +120,8 @@ iOS has no `pushsubscriptionchange` event, and iOS can delete the data of a site
 Thus a subscription can be gone at the next open, and the gateway replaces the token of the device.
 If the provider tells the gateway that the subscription is gone, the gateway removes the device.
 The next open of the page registers the device again.
+In the states `token` and `failed` the page shows the token field and the control `Enable notifications` with the message.
+A tap on the control in these two states registers the device again.
 
 ### 4.5 The display of a push notification
 
@@ -197,11 +200,11 @@ A procedure that subscribes or sends a push notification also needs network acce
 | WEB-16 | Start the gateway with another VAPID key pair. Open the page in a desktop browser that holds a subscription of the old key. Make sure that the page registers a subscription with the new key. Open the page with a subscription whose `expirationTime` is in the past. Make sure that the page registers a subscription with a new endpoint. |
 | WEB-17 | Grant the permission in a desktop browser with the Push API. Read the device registration at the gateway. Make sure that the platform is `webpush` and the token has the `endpoint` and the `keys` of the subscription of the browser. |
 | WEB-18 | Paste a valid connection token into the field and grant the permission in a desktop browser. Make sure that the gateway answers the registration with status 201. |
-| WEB-19 | Grant the permission in a desktop browser with the Push API. Read the device registration at the gateway. Make sure that the `public_key` has 32 bytes. |
+| WEB-19 | Grant the permission in a desktop browser with the Push API. Read the device registration at the gateway. Make sure that the `public_key` has 32 bytes. Open the page again. Make sure that the second registration has the same `public_key` and no `device_key_changed` audit event follows. |
 | WEB-20 | Grant the permission in a desktop browser with the Push API. Read the `device_id` of the registration. Open the page again. Make sure that the second registration has the same `device_id` and the gateway answers with status 200. |
 | WEB-21 | Grant the permission in a desktop browser with the Push API. Make sure that the page shows `Notifications are on for this device.` |
-| WEB-22 | Paste an expired connection token into the field and grant the permission in a desktop browser. Make sure that the page shows `The connection token is not valid. Paste a new token.` |
-| WEB-23 | Start the gateway with an empty endpoint allowlist. Grant the permission in a desktop browser with the Push API. Make sure that the page shows `The registration failed. Try again.` |
+| WEB-22 | Paste an expired connection token into the field and grant the permission in a desktop browser. Make sure that the page shows `The connection token is not valid. Paste a new token.`, the token field and the control `Enable notifications`. Paste a valid connection token into the field and tap the control. Make sure that the gateway receives a new registration and the page shows `Notifications are on for this device.` |
+| WEB-23 | Start the gateway with an empty endpoint allowlist. Grant the permission in a desktop browser with the Push API. Make sure that the page shows `The registration failed. Try again.`, the token field and the control `Enable notifications`. Start the gateway again with an allowlist that contains the host of the subscription. Tap the control. Make sure that the gateway receives a new registration and the page shows `Notifications are on for this device.` |
 | WEB-24 | On an iPhone with iOS 16.4 or later, send three push notifications to the web app from the gateway. Make sure that the iPhone shows three notifications and keeps the permission. |
 | WEB-25 | Send a push notification with the display text `display-marker-4` to the web app. Make sure that the notification has the title `New message` and the body `display-marker-4`. |
 | WEB-26 | Send a push message that is not JSON to the subscription of the web app. Make sure that the notification has the title `New message` and the body `You have a new message.` |
