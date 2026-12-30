@@ -354,7 +354,7 @@ Expected: `8 pass`, `0 fail`; exit code 0
 1. Create `src/messaging/publish.ts` with `PublishInput`, `AcceptedMessage`, `PublishDeps`, `Publisher`, `createPublisher`, `acceptMessage` and `publishStatus`. The checks run in this order: format, channel, policy of a service, lifetime, device of the recipient, group, epoch.
 2. The format check: the recipient must match its pattern, the topic must match `[a-z0-9][a-z0-9._-]{0,63}`, and the idempotency key must have 1 to 128 printable characters. The failures are `failure("to", "The recipient identifier is not valid.")`, `failure("topic", "The topic is not valid.")` and `failure("idempotency_key", "The idempotency key is not valid.")`.
 3. The channel must be `device`, `service` or `conversation`, and a service sender must use `service`: `failure("channel", "The channel of the message is not valid.")`. A service sender needs a rule of the publish policy for the service, the account and the topic, or the result is `failure("policy", "No rule of the publish policy permits the service.")`.
-4. The time to live must not exceed the lifetime of the topic: `failure("ttl", "The time to live is longer than the lifetime of the topic.")`. A recipient that no rule of the publish policy names is an account and must have a registered device: `failure("no_device", "The recipient has no registered device.")`.
+4. The time to live must not exceed the lifetime of the topic: `failure("ttl", "The time to live is longer than the lifetime of the topic.")`. A recipient that is an account must have a registered device: `failure("no_device", "The recipient has no registered device.")`. A recipient that is a service needs no registered device.
 5. The lifetime of the message is the lifetime of the topic of the recipient account, or the shorter time to live of the sender. The group lookup gives its own failure.
 6. `publishStatus` gives 400 for the format, the channel and the lifetime, 403 for the policy and the member, 404 for a recipient without a device, and 409 for the group and the epoch.
 7. An accepted message gets the next sequence number, the identifier, the expiry time, its record and its pending events. The metric `messages_published_total` increases.
@@ -727,29 +727,29 @@ Expected: `8 pass`, `0 fail`; exit code 0
 - Read: docs/specs/encryption/end-to-end-encryption.md section 4.5 "The application messages"; docs/specs/push/push-notifications.md section 4.4 "The push payload"
 - Files: create `src/mls/messages.ts`; change `src/messaging/publish.ts`; create `tests/application-message.test.ts`
 - Gives:
-  - `checkApplicationMessage` in `src/mls/messages.ts`: `checkApplicationMessage(bytes: Uint8Array, group: Group, senderLeaf: number, maxBytes: number): Outcome<void>`
+  - `checkApplicationMessage` in `src/mls/messages.ts`: `checkApplicationMessage(bytes: Uint8Array, text: string, group: Group, senderLeaf: number, maxChars: number): Outcome<void>`
 - Uses:
   - `acceptMessage` in `src/messaging/publish.ts`: `acceptMessage(sender: MemberRef, input: PublishInput, deps: PublishDeps, extras: PublishExtras): Promise<Outcome<AcceptedMessage>>` (M1-S4-T07)
   - `decodeMessage` in `src/mls/codec.ts`: `decodeMessage(bytes: Uint8Array): Outcome<MlsMessage>` (M1-S3-T01)
   - `Group` in `src/groups/groups.ts`: `interface Group { id: string; kind: GroupKind; accounts: string[]; service: string | null; epoch: number; members: GroupMember[]; broken: boolean; lastEvent: number; createdAt: number }` (M1-S3-T04)
   - `publishStatus` in `src/messaging/publish.ts`: `publishStatus(reason: string): number` (M1-S4-T06)
 
-**Goal.** The gateway checks the wire format, the group, the epoch, the sender and the size of an application message. It reads the header of the message and never its content.
+**Goal.** The gateway checks the size of the base64url text of an application message, its wire format, its group, its epoch and its sender. It reads the header of the message and never its content.
 
 **Steps**
-1. Create `src/mls/messages.ts` with `checkApplicationMessage`. The function decodes the message with `decodeMessage` and accepts only a private message with the content type application: `failure("format", "The application message is not a private message.")`.
-2. The message must not be larger than `maxBytes` bytes: `failure("size", "The application message is too large.")`.
+1. Create `src/mls/messages.ts` with `checkApplicationMessage`. The base64url text must not have more than `maxChars` characters: `failure("size", "The application message is too large.")`.
+2. The function decodes the bytes with `decodeMessage` and accepts only a private message with the content type application: `failure("format", "The application message is not a private message.")`.
 3. The group identifier of the message must be the identifier of the group, and its epoch must be the current epoch of the group. The failures are `failure("group", "The application message belongs to another group.")` and `failure("epoch", "The epoch of the application message is not the current epoch of its group.")`.
 4. The sender leaf of the message must be the leaf of the member that sends it: `failure("sender", "The sender of the application message is not the member that sends it.")`.
 5. The function reads the header of the private message and never its ciphertext, so the gateway reads no content of an application message.
-6. Change `src/messaging/publish.ts`: after the group lookup, `acceptMessage` decodes the base64url of `message` and applies the check. It refuses a display text above `MAX_DISPLAY_TEXT_CHARS` characters: `failure("display_text", "The display text is too long.")`.
+6. Change `src/messaging/publish.ts`: after the group lookup, `acceptMessage` decodes the base64url text of `message` and applies the check with the text and `MAX_APPLICATION_MESSAGE_CHARS`. It refuses a display text above `MAX_DISPLAY_TEXT_CHARS` characters: `failure("display_text", "The display text is too long.")`.
 7. `publishStatus` gives 413 for `size`, 400 for `format` and `display_text`, 409 for `group` and `epoch`, and 403 for `sender`.
 
 **Tests**
 
 | Test name | File | Asserts |
 | --- | --- | --- |
-| `ENC-7: an application message above 48 KiB gets 413` | `tests/application-message.test.ts` | A publish request with a message of 49153 bytes gets status 413, and a message of 49152 bytes gets status 202. |
+| `ENC-7: an application message above 49152 base64url characters gets 413` | `tests/application-message.test.ts` | A publish request whose `message` value has 49153 base64url characters gets status 413, and one with 49152 characters gets status 202. A `publish` frame whose `message` value has 49153 base64url characters gets an `error` frame with the code `too_large` and the status 413, and the session stays open. |
 | `ENC-74: a public message gets bad_request` | same | A `publish` frame whose message is a public message gets an `error` frame with the code `bad_request` and the status 400. |
 | `ENC-75: a message of another epoch gets conflict` | same | A `publish` frame with a message of the epoch 0 in a group at the epoch 1 gets an `error` frame with the code `conflict` and the status 409. |
 | `ENC-76: a message of another member gets forbidden` | same | A `publish` frame with a message that the member of the leaf 1 sent, on the session of the leaf 0, gets an `error` frame with the code `forbidden` and the status 403. |
@@ -767,7 +767,7 @@ Expected: `6 pass`, `0 fail`; exit code 0
 
 **Done when**
 - [ ] `src/mls/messages.ts` keeps no part of the ciphertext after the check.
-- [ ] The size of the check is the size of the bytes before base64url.
+- [ ] The check measures the base64url text of the message and not the decoded bytes.
 
 ### M1-S4-T13 Keep the application message opaque and add the demonstration
 
