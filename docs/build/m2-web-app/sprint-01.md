@@ -51,7 +51,7 @@ Expected: exit code 0; exit code 0.
 2. Create `web/icons/icon-192.png` and `web/icons/icon-512.png` with one `bun -e` command that writes an 8-bit RGBA PNG of one colour with `node:zlib` and a CRC table.
 3. Create `web/sw.js` as a classic script: the `install` listener calls `self.skipWaiting()` and the `activate` listener calls `self.clients.claim()`.
 4. Create `web/index.html`. Its head sets the character set `utf-8`, the viewport `width=device-width, initial-scale=1` and a `link` element with `rel` `manifest` and `href` `/manifest.json`.
-5. The body of `web/index.html` holds a paragraph with the id `message`, an ordered list with the id `steps`, an input with the id `token` and a button with the id `control` and the text `Enable notifications`. The list, the input and the button start hidden.
+5. The body of `web/index.html` holds a paragraph with the id `message`, an ordered list with the id `steps`, an input with the id `token` and a button with the id `control` and the text `Enable notifications`. The list, the input and the button start hidden. The input has a `placeholder` with the text `Connection token`.
 6. The list `#steps` has the items `Tap the Share button of Safari.`, `Tap Add to Home Screen.` and `Open the web app from the Home Screen.`
 
 **Tests**
@@ -167,7 +167,7 @@ bun test tests/web-app-state.test.ts
 bun run check
 ```
 
-Expected: `7 pass`, `0 fail`; exit code 0.
+Expected: `8 pass`, `0 fail`; exit code 0.
 
 **Done when**
 - [ ] `web/index.html` loads no script from another path.

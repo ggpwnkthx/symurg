@@ -121,7 +121,8 @@ iOS has no `pushsubscriptionchange` event, and iOS can delete the data of a site
 Thus a subscription can be gone at the next open, and the gateway replaces the token of the device.
 If the provider tells the gateway that the subscription is gone, the gateway removes the device.
 The next open of the page registers the device again.
-In the states `token` and `failed` the page shows the token field and the control `Enable notifications` with the message.
+The page shows the token field in the states `ready`, `token` and `failed`.
+In the states `token` and `failed` the page shows the control `Enable notifications` with the message.
 A tap on the control in these two states registers the device again.
 
 ### 4.5 The display of a push notification
@@ -192,7 +193,7 @@ A procedure that subscribes or sends a push notification also needs network acce
 | WEB-7 | On an iPhone with iOS 16.4 or later, open the web app from the Home Screen. Make sure that the page shows the control `Enable notifications` and no install message. |
 | WEB-8 | On an iPhone with iOS 16.4 or later, open the page in a Safari tab. Make sure that the page shows `Add this website to your Home Screen, then open it from there.` and no control. Repeat on an iPad with iPadOS 16.4 or later. Make sure that the page shows the same message. |
 | WEB-9 | Open the page in a desktop browser without the Push API. Make sure that the page shows `This browser cannot receive push notifications.` and no control. |
-| WEB-10 | Open the page in a desktop browser with the Push API and the permission `default`. Make sure that the page shows the control `Enable notifications` and `Tap Enable notifications. Your device then asks for the permission.` |
+| WEB-10 | Open the page in a desktop browser with the Push API and the permission `default`. Make sure that the page shows the control `Enable notifications`, the token field and `Tap Enable notifications. Your device then asks for the permission.` |
 | WEB-11 | Open the page in a desktop browser with a slow network. Make sure that the control appears after the service worker is registered and `/vapid-public-key.json` has answered. |
 | WEB-12 | On an iPhone with iOS 16.4 or later, open the web app from the Home Screen. Make sure that iOS shows no permission request. Tap `Enable notifications`. Make sure that iOS asks for the notification permission. |
 | WEB-13 | On an iPhone with iOS 16.4 or later, tap `Enable notifications` and deny the permission. Make sure that the page shows `Notifications are off. Turn them on in Settings.` and no control. |
