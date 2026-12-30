@@ -21,7 +21,7 @@ This specification includes:
 This specification does not include:
 
 - the queue, the delivery and the receipts of messages. Messaging has them: MSG-1 to MSG-44.
-- the registration of a device and the push payload. Push notifications has them: PSH-1 to PSH-27.
+- the registration of a device and the push payload. Push notifications has them: PSH-1 to PSH-45.
 - the rules for logs and secrets. Security controls has them: SEC-1 to SEC-23.
 - the steps of HPKE on a device. No specification includes them.
 - the verification of a key between two persons. No specification includes it.

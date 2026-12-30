@@ -23,7 +23,7 @@ This specification does not include:
 
 - the check of the connection token and the limits of a session. Connection has them: CON-1 to CON-37.
 - the publish policy and the limits of publishing. Messaging has them: MSG-1 to MSG-44.
-- the device token and the web push subscription. Push notifications has them: PSH-1 to PSH-27.
+- the device token and the web push subscription. Push notifications has them: PSH-1 to PSH-45.
 - the encryption of the content of a message. End-to-end encryption has it: ENC-1 to ENC-25.
 
 ## 3. Terms
