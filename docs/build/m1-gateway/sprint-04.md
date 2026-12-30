@@ -168,7 +168,7 @@ Expected: `6 pass`, `0 fail`; exit code 0
 1. Create `src/messaging/permission.ts` with `SendContext`, `isService`, `policyPermits` and `checkPermission`. `isService` is true when a rule of the publish policy names the subject.
 2. A publisher is anything that sends a notification on a channel that it has permission to publish to: a service or a client device with the permission of its recipient.
 3. `policyPermits` is true when a rule names the service and its account is the account or `*`, and one of its topics is the topic or `*`. An empty policy permits nothing.
-4. The channel must be `device`, `service` or `conversation`: `failure("channel", "The channel of the message is not valid.")`. A service sends only on the channel `service`: `failure("channel", "A service sends only on the channel service.")`.
+4. The channel must be `device`, `service` or `conversation`: `failure("channel", "The channel of the message is not valid.")`. A service sends only on the channel `service`: `failure("service_channel", "A service sends only on the channel service.")`.
 5. A device message on the channel `device` needs a recipient that is its own account: `failure("recipient", "A device sends on the channel device only to its own account.")`.
 6. A device message on the channel `service` needs a recipient service that the account permits. The account permits a service if the policy has a rule for the service and the account, or if the grant of the account for the service is `replied`. Otherwise the result is `failure("recipient", "The account does not permit the service.")`.
 7. A device message on the channel `conversation` needs a grant of the recipient for the account of the sender in the state `granted` or `replied`. A missing grant gives `failure("grant", "The recipient has no grant for the sender.")`, and a revoked grant gives `failure("grant", "The grant of the recipient for the sender is revoked.")`.
@@ -177,7 +177,7 @@ Expected: `6 pass`, `0 fail`; exit code 0
 
 | Test name | File | Asserts |
 | --- | --- | --- |
-| `MSG-46: a service on another channel is refused` | `tests/permission.test.ts` | The service `p1` that sends on the channel `device`, and on the channel `conversation`, gets the reason `channel`. |
+| `MSG-46: a service on another channel is refused` | `tests/permission.test.ts` | The service `p1` that sends on the channel `device`, and on the channel `conversation`, gets the reason `service_channel`. |
 | `MSG-47: a device sends on the channel device only to its own account` | same | A device of `a1` that sends on the channel `device` to `a2` gets the reason `recipient`, and to `a1` gets a success. |
 | `MSG-48: a device sends to a service that the account permits` | same | A device of `a1` that sends on the channel `service` to `p1` gets a success with a rule for `p1` and `a1`, and the reason `recipient` without a rule. |
 | `MSG-48: a reply to a service is permitted` | same | With a grant of `a1` for `p1` in the state `replied` and no rule, a device of `a1` that sends to `p1` gets a success. |
