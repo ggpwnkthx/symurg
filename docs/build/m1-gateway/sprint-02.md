@@ -37,7 +37,7 @@ Expected: exit code 0; exit code 0.
 ### M1-S2-T01 Remove devices and serve the key directory
 
 - Size: medium
-- Depends on: M1-S1-T02, M1-S1-T08
+- Depends on: M1-S1-T02, M1-S1-T07, M1-S1-T08
 - Implements: PSH-7, PSH-8, PSH-9, PSH-23, ENC-3, ENC-4, ENC-5, ENC-6
 - Read: docs/specs/push/push-notifications.md section 4.2 "The device token"; docs/specs/encryption/end-to-end-encryption.md section 4.1 "Device public keys"
 - Files: change `src/devices/registry.ts`; change `src/devices/routes.ts`; create `src/devices/crypto.ts`; change `src/app.ts`; create `tests/device-keys.test.ts`
@@ -54,6 +54,7 @@ Expected: exit code 0; exit code 0.
   - `Route` in `src/http/router.ts`: `interface Route { method: string; path: string; handler: (req: Request, params: Params, address: string) => Promise<Response> }` (M1-S1-T05)
   - `jsonResponse` in `src/http/respond.ts`: `jsonResponse(status: number, body: unknown, headers?: Record<string, string>): Response` (M1-S1-T05)
   - `TokenVerifier` in `src/auth/tokens.ts`: `interface TokenVerifier { verify(token: string): Promise<Outcome<Claims>> }` (M1-S1-T06)
+  - `readBearerToken` in `src/auth/routes.ts`: `readBearerToken(req: Request): string | null` (M1-S1-T07)
 
 **Goal.** A client removes a device with its pending messages. The device token is encrypted at rest, and the key directory gives the public keys.
 
@@ -62,8 +63,8 @@ Expected: exit code 0; exit code 0.
 2. `decryptToken` gives the token or `failure("decrypt", "The device token cannot be decrypted.")`. Change `src/devices/registry.ts`: `createDeviceRegistry` takes the data key, and `register` stores the result of `encryptToken`.
 3. `remove(account, deviceId)` deletes the row of the device and gives false when the row does not exist. It deletes the rows of the device from `pending` and writes the audit event `device_removed`.
 4. `keysOf(account)` gives the device identifiers and the public keys of the account, in the order of the identifiers.
-5. Change `src/devices/routes.ts`: add `DELETE /v1/devices/:device_id`. It verifies the connection token, removes the device of the account of the token, and answers status 200 with `{"removed":true}` or status 404 with `{"error":"not_found"}`.
-6. Add `keyRoutes` with `GET /v1/accounts/:account/keys`. It verifies the connection token, answers status 401 with `{"error":"unauthorized"}` for an invalid token, and otherwise answers the list of `keysOf` with the keys `devices`, `device_id` and `public_key`.
+5. Change `src/devices/routes.ts`: add `DELETE /v1/devices/:device_id`. It reads the connection token with `readBearerToken(req)` and verifies it with the verifier, where a token that is null is not valid. It removes the device of the account of the token and answers status 200 with `{"removed":true}` or status 404 with `{"error":"not_found"}`.
+6. Add `keyRoutes` with `GET /v1/accounts/:account/keys`. It reads the connection token with `readBearerToken(req)` and verifies it with the verifier. A token that is null or not valid gets status 401 with `{"error":"unauthorized"}`. Otherwise it answers the list of `keysOf` with the keys `devices`, `device_id` and `public_key`.
 7. The answer of the key directory holds no platform, no device token and no web push subscription.
 8. Change `src/app.ts`: pass the data key from `importDataKey` to `createDeviceRegistry`, and add both routes to the router.
 
@@ -72,13 +73,13 @@ Expected: exit code 0; exit code 0.
 | Test name | File | Asserts |
 | --- | --- | --- |
 | `PSH-7: another method is not accepted` | `tests/device-keys.test.ts` | A `POST` request to `/v1/devices/d1` gets status 405. |
-| `PSH-8: a removed device loses its pending messages` | same | With a row for `d1` in `pending`, a `DELETE` request for `d1` leaves no row for `d1` in `pending`. |
-| `PSH-9: the removal of an unknown device gets 404` | same | A `DELETE` request for `d9` gets status 404. |
-| `PSH-23: the stored token is not the device token` | same | After the registration of `d1` with the token `token-marker-1`, the column `token` of `d1` does not contain `token-marker-1`, and `decryptToken` gives `token-marker-1`. |
-| `ENC-3: the key directory lists the keys of the account` | same | With `d1` and `d2` for `a1`, a `GET` request to `/v1/accounts/a1/keys` gives both identifiers and their public keys. |
+| `PSH-8: a removed device loses its pending messages` | same | With a row for `d1` in `pending`, a `DELETE` request for `d1` with `Authorization: Bearer <token>` leaves no row for `d1` in `pending`. |
+| `PSH-9: the removal of an unknown device gets 404` | same | A `DELETE` request for `d9` with `Authorization: Bearer <token>` gets status 404. |
+| `PSH-23: the stored token is not the device token` | same | After the registration of `d1` with `Authorization: Bearer <token>` and the token `token-marker-1`, the column `token` of `d1` does not contain `token-marker-1`, and `decryptToken` gives `token-marker-1`. |
+| `ENC-3: the key directory lists the keys of the account` | same | With `d1` and `d2` for `a1`, a `GET` request to `/v1/accounts/a1/keys` with `Authorization: Bearer <token>` gives both identifiers and their public keys. |
 | `ENC-4: the key directory needs a token` | same | A `GET` request to `/v1/accounts/a1/keys` without an `Authorization` header gets status 401. |
-| `ENC-5: the key directory has no token and no platform` | same | The answer of `GET /v1/accounts/a1/keys` does not contain `token-marker-1` or `fcm`. |
-| `ENC-6: an account without devices has an empty list` | same | A `GET` request to `/v1/accounts/a3/keys` gets status 200 and the body `{"devices":[]}`. |
+| `ENC-5: the key directory has no token and no platform` | same | The answer of `GET /v1/accounts/a1/keys` with `Authorization: Bearer <token>` does not contain `token-marker-1` or `fcm`. |
+| `ENC-6: an account without devices has an empty list` | same | A `GET` request to `/v1/accounts/a3/keys` with `Authorization: Bearer <token>` gets status 200 and the body `{"devices":[]}`. |
 
 **Acceptance**
 
@@ -113,6 +114,7 @@ Expected: `8 pass`, `0 fail`; exit code 0.
   - `readJsonBody` in `src/http/respond.ts`: `readJsonBody(req: Request, limitBytes: number): Promise<Outcome<unknown>>` (M1-S1-T05)
   - `TokenVerifier` in `src/auth/tokens.ts`: `interface TokenVerifier { verify(token: string): Promise<Outcome<Claims>> }` (M1-S1-T06)
   - `checkCredential` in `src/auth/credentials.ts`: `checkCredential(value: string, hashes: string[]): boolean` (M1-S1-T07)
+  - `readBearerToken` in `src/auth/routes.ts`: `readBearerToken(req: Request): string | null` (M1-S1-T07)
 
 **Goal.** An operator sets the lifetime and the history flag of each topic, and the settings decide how long a message lives.
 
@@ -123,7 +125,7 @@ Expected: `8 pass`, `0 fail`; exit code 0.
 4. `PUT` needs an operator credential: the header `Authorization: Bearer <value>` must pass `checkCredential` against `config.operatorCredentials`. Otherwise the answer is status 401 with `{"error":"unauthorized"}`.
 5. `PUT` reads the body with `readJsonBody(req, 131072)`. `ttl_seconds` must be an integer from 1 to 2592000 and `history` must be a boolean. Otherwise the answer is status 400 with `{"error":"bad_request"}`.
 6. A valid `PUT` stores the settings, writes the audit event `topic_settings_changed` and answers status 200 with the keys `account`, `topic`, `ttl_seconds` and `history`.
-7. `GET` needs a connection token for the account of the path, or an operator credential. Without a valid credential the answer is status 401. Otherwise the answer is status 200 with the settings of `get`.
+7. `GET` reads the header value with `readBearerToken(req)`. It needs a connection token for the account of the path that the verifier accepts, or an operator credential that passes `checkCredential`. Without a valid credential the answer is status 401. Otherwise the answer is status 200 with the settings of `get`.
 8. Add the routes to the router in `src/app.ts`.
 
 **Tests**
@@ -136,7 +138,7 @@ Expected: `8 pass`, `0 fail`; exit code 0.
 | `MSG-34: a topic without settings has the defaults` | same | `get("a1", "chat")` gives `ttlSeconds` 604800 and `history` false. |
 | `MSG-35: the lifetime of a message is the lifetime of the topic` | same | `lifetimeSeconds({ ttlSeconds: 3600, history: false }, null)` is 3600. |
 | `MSG-36: a shorter time to live is kept` | same | `lifetimeSeconds({ ttlSeconds: 3600, history: false }, 60)` is 60, and with 7200 it is 3600. |
-| `MSG-37: the settings of a topic are returned` | same | After a `PUT` with `ttl_seconds` 3600, a `GET` request with a token for `a1` gives the body `{"account":"a1","topic":"alerts","ttl_seconds":3600,"history":false}`. |
+| `MSG-37: the settings of a topic are returned` | same | After a `PUT` with `ttl_seconds` 3600, a `GET` request with `Authorization: Bearer <token>` for `a1` gives the body `{"account":"a1","topic":"alerts","ttl_seconds":3600,"history":false}`. |
 | `MSG-44: settings without a token get 401` | same | A `GET` request without an `Authorization` header gets status 401. |
 
 **Acceptance**
@@ -584,7 +586,7 @@ Expected: `6 pass`, `0 fail`; exit code 0.
 **Steps**
 1. Create `tests/opacity.test.ts` with the three tests of the table. Each test uses the harness and `makeEnvelope`.
 2. Create `scripts/demo-s2.ts`. The script starts a test issuer and the app with a temporary data directory, a publish credential, an operator credential and a manual clock.
-3. It registers the device `a2-device-1` for the account `a2` with an HTTP request and a token of `a2`, and it opens a session for that device.
+3. It registers the device `a2-device-1` for the account `a2` with an HTTP request and the header `Authorization: Bearer <token>` of `a2`, and it opens a session for that device.
 4. It sends a publish request to `a2` with an envelope from `makeEnvelope`, and prints `message published for account a2`.
 5. It advances the clock until the session receives the `message` frame, prints `message received with sequence 1` and sends a receipt.
 6. It prints `receipt sent`, stops the app and exits with code 0.
