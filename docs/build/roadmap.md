@@ -16,67 +16,99 @@ How to read a sprint entry:
 
 | Sprint | Title | Requirements |
 | --- | --- | --- |
-| M1-S1 | Foundation and sessions | 72 |
-| M1-S2 | Devices and messaging | 62 |
-| M1-S3 | History and push notifications | 47 |
-| M2-S1 | The web app and its notifications | 27 |
-| Total | 4 sprints | 208 |
+| M1-S1 | Foundation and authentication | 57 |
+| M1-S2 | Sessions and devices | 48 |
+| M1-S3 | Key packages and groups | 62 |
+| M1-S4 | Messaging | 75 |
+| M1-S5 | Push notifications | 36 |
+| M2-S1 | The web app and its sign-in | 40 |
+| Total | 6 sprints | 318 |
 
 ## M1 gateway
 
 Directory: docs/build/m1-gateway/
-Goal: A gateway accepts authenticated sessions, delivers encrypted messages to the devices of an account and sends push notifications.
-Exit demonstration: `bun run scripts/demo-s3.ts`
-Expected result: `push notification sent for topic alerts`, `web push notification sent for topic alerts`, `push_sent_total{platform="apns"} 1` and `push_sent_total{platform="webpush"} 1`
+Goal: A gateway accepts authenticated sessions, delivers the encrypted messages of the groups of its accounts and sends push notifications.
+Exit demonstration: `bun run scripts/demo-s5.ts`
+Expected result: `push notification sent for topic alerts` and `push_sent_total{platform="apns"} 1`
 
 1. Run `bun install` in the repository.
 2. Run `bun run check` and make sure that every test passes.
-3. Run `bun run scripts/demo-s3.ts` and watch the lines of the result.
+3. Run `bun run scripts/demo-s5.ts` and watch the lines of the result.
 
-### M1-S1 Foundation and sessions
+### M1-S1 Foundation and authentication
 
-- Goal: A gateway process starts from its environment, answers its HTTP paths and accepts authenticated WebSocket sessions.
-- Requirements: OPS 1-6, 9-10; SEC 1-8, 10-11, 13-16, 18-19, 21-23; CON 1-26, 28-37; PSH 1-6, 40; ENC 1-2
-- Specifications: docs/specs/connection/connection.md, docs/specs/security/security-controls.md, docs/specs/operations/service-operations.md, docs/specs/push/push-notifications.md, docs/specs/encryption/end-to-end-encryption.md
+- Goal: A gateway process starts from its environment, answers its HTTP paths and checks the credentials of every request.
+- Requirements: OPS 1-14; SEC 1-8, 10-15, 18-19, 21-26, 29-32, 36; CON 10-12, 31-34, 41-49
+- Specifications: docs/specs/connection/connection.md, docs/specs/security/security-controls.md, docs/specs/operations/service-operations.md
 - Depends on: none
 - Deliveries:
   - A gateway starts from the environment and answers its health paths
-  - A client registers a device and opens an authenticated session that receives a heartbeat
-  - The gateway closes a session for each limit and each close code of the specification
-  - The demonstration script opens a session, receives a heartbeat and closes it
+  - A request with a valid connection token and proof of possession passes the check, and each invalid token is refused
+  - A signed operator request revokes an account, and a token of that account is refused
+  - The metrics path answers, and the demonstration script shows an accepted request and a refused request
 - Carried: None.
 
-### M1-S2 Devices and messaging
+### M1-S2 Sessions and devices
 
-- Goal: A publisher and a client send messages to an account, and the gateway queues each message for every device of that account.
-- Requirements: PSH 7-9, 23; ENC 3-15; MSG 1-5, 7-44; CON 27; SEC 12
-- Specifications: docs/specs/messaging/messaging.md, docs/specs/push/push-notifications.md, docs/specs/encryption/end-to-end-encryption.md, docs/specs/connection/connection.md, docs/specs/security/security-controls.md
+- Goal: A device or a service opens an authenticated session, and the gateway closes a session for each limit and each close code.
+- Requirements: CON 1-9, 13-26, 28-30, 35-40, 50-52; PSH 1-7, 9, 23, 45-48
+- Specifications: docs/specs/connection/connection.md, docs/specs/push/push-notifications.md
 - Depends on: M1-S1
 - Deliveries:
-  - A device is removed with its pending messages, its token is encrypted at rest, and the key directory answers
-  - A publisher sends a message with a publish request, and the devices receive it on their sessions
-  - A client sends a message with a publish frame and receives a published frame
-  - The gateway rejects a message for its topic settings, its rate limit or its envelope
-  - The demonstration script sends a message from a publisher to a device
+  - A client registers a device, and the gateway keeps its token encrypted
+  - A device opens an authenticated session that receives a heartbeat
+  - A service session is bound to its service, and a notifier is refused
+  - The gateway closes a session for a token that expires, for a revoked account, for a removed device and for each limit
+  - The demonstration script shows a session from its opening to the idle close
 - Carried: None.
 
-### M1-S3 History and push notifications
+### M1-S3 Key packages and groups
 
-- Goal: A topic with history keeps its messages for the devices that register later, and the gateway sends push notifications.
-- Requirements: ENC 16-25; PSH 10-22, 24-39, 41-44; OPS 7-8; SEC 9, 17
-- Specifications: docs/specs/encryption/end-to-end-encryption.md, docs/specs/push/push-notifications.md, docs/specs/operations/service-operations.md, docs/specs/security/security-controls.md
+- Goal: Members publish key packages, create groups and change them with commits, and the gateway orders the events of each group.
+- Requirements: ENC 2-6, 26-65, 67-73, 78-85, 89-90
+- Specifications: docs/specs/encryption/end-to-end-encryption.md
 - Depends on: M1-S2
 - Deliveries:
-  - A device that registers later reads the history of a topic and receives a wrapped key from another device
-  - The gateway sends a push notification through the adapter of the platform of the device, with the `web-push` package for Web Push
-  - A failed push notification is tried again, and an invalid device token is removed
-  - The metrics path answers, the audit events are complete, and the demonstration script shows a push notification
+  - A member publishes key packages, and the gateway checks each one and keeps a pool
+  - The key package directory answers for the devices of an account and for a service
+  - A member creates a group, and a commit adds and removes members
+  - The events of a group reach each member in their order, and a barrier waits for the receipts
+  - The gateway tells the members the pending changes, and a broken group is replaced
+- Carried: None.
+
+### M1-S4 Messaging
+
+- Goal: Services and members send messages into the groups of their accounts, and the gateway queues each message for every member and delivers it on the sessions.
+- Requirements: MSG 1-5, 7-63; ENC 7, 13-15, 66, 74-77; CON 27; OPS 15; PSH 26; SEC 27
+- Specifications: docs/specs/messaging/messaging.md, docs/specs/encryption/end-to-end-encryption.md
+- Depends on: M1-S3
+- Deliveries:
+  - An account and an operator set, revoke and read the grants, and an operator sets the settings of a topic
+  - A service sends a publish request that gets 202, and each failed check gives its status
+  - A message gets its identifier, its sequence number and one pending event for each member
+  - A member receives the events on its session, and its receipts remove them from the queue
+  - A member sends a publish frame and gets a published frame or an error frame
+  - The gateway keeps the application message opaque, and the demonstration script shows a message from one device to another
+- Carried: None.
+
+### M1-S5 Push notifications
+
+- Goal: The gateway sends push notifications through the adapters of the platforms, tries again after a failure and checks a web push endpoint.
+- Requirements: PSH 8, 10-22, 24-25, 28-44, 49; SEC 9, 17
+- Specifications: docs/specs/push/push-notifications.md, docs/specs/security/security-controls.md
+- Depends on: M1-S4
+- Deliveries:
+  - The gateway sends a push notification through the adapter of the platform of the device
+  - A failed push notification is tried again, and an invalid device token removes the device
+  - A web push subscription is checked at registration and before each send
+  - The Web Push request is encrypted, signed and classified by the answer of the provider
+  - The audit events are complete, and the demonstration script shows a push notification
 - Carried: None.
 
 ## M2 web app
 
 Directory: docs/build/m2-web-app/
-Goal: A person adds the web app to the Home Screen of an iPhone, grants the notification permission there and receives a push notification.
+Goal: A person signs in to the web app, adds it to the Home Screen of an iPhone and receives a push notification.
 Exit demonstration: `bun run scripts/demo-m2.ts`
 Expected result: `web push notification sent for topic alerts` and `notification shown with title New message`
 
@@ -84,17 +116,19 @@ Expected result: `web push notification sent for topic alerts` and `notification
 2. Run `bun run check` and make sure that every test passes.
 3. Run `bun run scripts/demo-m2.ts` and watch the lines of the result.
 
-### M2-S1 The web app and its notifications
+### M2-S1 The web app and its sign-in
 
-- Goal: The gateway serves the files of the web app, the page registers the device for Web Push and the service worker shows the notification.
-- Requirements: WEB 1-27
-- Specifications: docs/specs/web-app/web-app.md
-- Depends on: M1-S3
+- Goal: The gateway serves the web app and signs a person in, the page registers a notifier for Web Push, and the service worker shows the notification.
+- Requirements: WEB 1-18, 20-21, 23-39; SEC 33-35
+- Specifications: docs/specs/web-app/web-app.md, docs/specs/security/security-controls.md
+- Depends on: M1-S5
 - Deliveries:
   - The gateway serves the page, the manifest, the service worker, the icons and the VAPID public key
-  - The page shows the install steps and its state, and it asks for the permission from a tap
-  - The page subscribes, registers the device with its key pair and shows the answer of the gateway
-  - The service worker shows a notification for every push, and the script shows a notification from a publish request
+  - The page shows its state and asks for the permission from a tap
+  - The page subscribes and registers the device with the cookie of its sign-in session
+  - The service worker shows a notification for every push
+  - The gateway signs the person in and keeps the connection token in memory
+  - The demonstration script shows a notification from a publish request
 - Carried: None.
 
 ## Deferred
@@ -111,14 +145,13 @@ Expected result: `web push notification sent for topic alerts` and `notification
 
 | Requirement | From | What the person does |
 | --- | --- | --- |
-| CON-19 | M1-S1 | A person sends a frame above 1 MiB and checks that the runtime closes the session with code 1009. |
-| PSH-21 | M1-S3 | A person sends a Web Push notification to a real browser subscription and checks that it appears. |
-| WEB-7 | M2-S1 | A person opens the web app from the Home Screen of an iPhone with iOS 16.4 or later and checks that the page shows the control `Enable notifications` and no install message. |
-| WEB-8 | M2-S1 | A person opens the page in a Safari tab on an iPhone with iOS 16.4 or later and checks that it shows the steps for the Home Screen and no control. |
-| WEB-8 | M2-S1 | A person opens the page in a Safari tab on an iPad with iPadOS 16.4 or later and checks that it shows the steps for the Home Screen and no control. |
-| WEB-12 | M2-S1 | A person opens the web app from the Home Screen, checks that iOS shows no permission request, taps `Enable notifications` and checks that iOS asks for the permission. |
-| WEB-13 | M2-S1 | A person taps `Enable notifications` on an iPhone, denies the permission and checks that the page shows `Notifications are off. Turn them on in Settings.` and no control. |
-| WEB-14 | M2-S1 | A person grants the permission on an iPhone, closes the web app and opens it again, and checks that the gateway receives a second device registration. |
-| WEB-19 | M2-S1 | A person with an iPhone on iOS 16.4 grants the permission and checks that the gateway receives a registration whose `public_key` has 32 bytes. |
-| WEB-24 | M2-S1 | A person sends three push notifications to the web app on an iPhone and checks that the iPhone shows three notifications and keeps the permission. |
-| WEB-27 | M2-S1 | A person taps a notification on an iPhone and checks that the web app opens or comes to the front. |
+| SEC-29 | M1-S1 | A person starts the gateway with `TLS_CERT_FILE` and `TLS_KEY_FILE` and connects with `openssl s_client -tls1_2`. The handshake fails. |
+| CON-38 | M1-S2 | A person opens a session with the header `Sec-WebSocket-Extensions: permessage-deflate` and reads the answer of the handshake. The answer has no `Sec-WebSocket-Extensions` header. |
+| PSH-21 | M1-S5 | A person sends a Web Push notification to a real browser subscription and sees it on the device. |
+| WEB-7 | M2-S1 | On an iPhone with iOS 16.4 or later, a person signs in and opens the web app from the Home Screen. The page shows the control `Enable notifications` and no install message. |
+| WEB-8 | M2-S1 | On an iPhone with iOS 16.4 or later, a person opens the page in a Safari tab. The page shows `Add this website to your Home Screen, then open it from there.` and no control. An iPad shows the same message. |
+| WEB-12 | M2-S1 | On an iPhone, a person opens the web app from the Home Screen and sees no permission request. A tap on `Enable notifications` makes iOS ask for the permission. |
+| WEB-13 | M2-S1 | On an iPhone, a person taps `Enable notifications` and denies the permission. The page shows `Notifications are off. Turn them on in Settings.` and no control. |
+| WEB-14 | M2-S1 | On an iPhone, a person grants the permission, closes the web app and opens it again. The gateway receives a second registration. |
+| WEB-24 | M2-S1 | On an iPhone, a person sends three push notifications to the web app. The iPhone shows three notifications and keeps the permission. |
+| WEB-27 | M2-S1 | On an iPhone, a person taps a notification. The web app opens or comes to the front. |
