@@ -37,7 +37,7 @@ Expected: exit code 0; exit code 0.
 ### M1-S3-T01 Keep the history copies of a topic
 
 - Size: medium
-- Depends on: M1-S1-T04, M1-S1-T05, M1-S1-T06, M1-S2-T01, M1-S2-T02, M1-S2-T09
+- Depends on: M1-S1-T04, M1-S1-T05, M1-S1-T06, M1-S1-T07, M1-S2-T01, M1-S2-T02, M1-S2-T09
 - Implements: ENC-16, ENC-17, ENC-18, ENC-19, ENC-20
 - Read: docs/specs/encryption/end-to-end-encryption.md section 4.5 "History copies and key handover"
 - Files: create `src/messaging/history.ts`; create `src/messaging/history-routes.ts`; change `src/messaging/publish.ts`; change `src/devices/registry.ts`; change `src/app.ts`; create `tests/history.test.ts`
@@ -54,6 +54,7 @@ Expected: exit code 0; exit code 0.
   - `Route` in `src/http/router.ts`: `interface Route { method: string; path: string; handler: (req: Request, params: Params, address: string) => Promise<Response> }` (M1-S1-T05)
   - `jsonResponse` in `src/http/respond.ts`: `jsonResponse(status: number, body: unknown, headers?: Record<string, string>): Response` (M1-S1-T05)
   - `TokenVerifier` in `src/auth/tokens.ts`: `interface TokenVerifier { verify(token: string): Promise<Outcome<Claims>> }` (M1-S1-T06)
+  - `readBearerToken` in `src/auth/routes.ts`: `readBearerToken(req: Request): string | null` (M1-S1-T07)
   - `decryptToken` in `src/devices/crypto.ts`: `decryptToken(key: CryptoKey, stored: string): Promise<Outcome<string>>` (M1-S2-T01)
 
 **Goal.** A topic with history keeps a copy of each message. A device of the account reads the copies through the history path.
@@ -63,7 +64,7 @@ Expected: exit code 0; exit code 0.
 2. `removeExpired(now)` deletes the copies with `expires_at` below `now`. `count()` gives the number of copies.
 3. `read(account, topic, after, limit)` gives the copies of the account and the topic with a sequence above `after`, in the order of the sequence, at most `limit` copies.
 4. Create `src/messaging/history-routes.ts` with `historyRoutes`. The route is `GET /v1/history` with the query parameters `topic`, `after` and `limit`.
-5. The route verifies the connection token and answers status 401 with `{"error":"unauthorized"}` for an invalid token. It reads the history of the account of the token, and no parameter names an account.
+5. The route reads the connection token with `readBearerToken(req)` and verifies it with the verifier. A token that is null or not valid gets status 401 with `{"error":"unauthorized"}`. It reads the history of the account of the token, and no parameter names an account.
 6. The answer is status 200 with the key `messages` and the list of copies. Each copy has the keys `id`, `from`, `topic`, `sequence`, `envelope` and `expires_at`. A `limit` above 100 is cut to 100.
 7. Change `src/messaging/publish.ts`: `PublisherDeps` gets `history`, and `submit` adds a history copy when `topics.get(to, topic).history` is true. Change `src/app.ts`: pass the history, add the route, and call `history.removeExpired` in the sweep.
 8. Change `src/devices/registry.ts`: add `readDevice`. It reads the row of the device, decrypts its token with `decryptToken` and gives the platform and the token, or `failure("not_found", "The device is not registered.")`.
@@ -74,9 +75,9 @@ Expected: exit code 0; exit code 0.
 | --- | --- | --- |
 | `ENC-16: a topic with history keeps a copy` | `tests/history.test.ts` | With history on for `alerts` of `a1`, a publish on `alerts` gives one copy in `history`, and a publish on `chat` gives none. |
 | `ENC-17: an expired copy is removed` | same | A copy with `expires_at` 1000 is gone after `removeExpired(2000)`. |
-| `ENC-18: the history holds only the account of the token` | same | A `GET` request to `/v1/history?topic=alerts` with a token of `a2` gives the list `[]` when only `a1` has copies. |
+| `ENC-18: the history holds only the account of the token` | same | A `GET` request to `/v1/history?topic=alerts` with `Authorization: Bearer <token>` of `a2` gives the list `[]` when only `a1` has copies. |
 | `ENC-19: the history needs a token` | same | A `GET` request to `/v1/history` without an `Authorization` header gets status 401. |
-| `ENC-20: at most 100 copies are returned in sequence order` | same | With 150 copies on `alerts`, a `GET` request to `/v1/history?topic=alerts` gives 100 copies with the sequences 1 to 100, and the request with `after=100` gives the sequences 101 to 150. |
+| `ENC-20: at most 100 copies are returned in sequence order` | same | With 150 copies on `alerts`, a `GET` request to `/v1/history?topic=alerts` with `Authorization: Bearer <token>` gives 100 copies with the sequences 1 to 100, and the request with `after=100` gives the sequences 101 to 150. |
 
 **Acceptance**
 
@@ -94,7 +95,7 @@ Expected: `5 pass`, `0 fail`; exit code 0.
 ### M1-S3-T02 Hand a wrapped key to a new device
 
 - Size: medium
-- Depends on: M1-S2-T01, M1-S3-T01
+- Depends on: M1-S1-T07, M1-S2-T01, M1-S3-T01
 - Implements: ENC-21, ENC-22, ENC-23, ENC-24, ENC-25
 - Read: docs/specs/encryption/end-to-end-encryption.md section 4.5 "History copies and key handover"
 - Files: change `src/messaging/history.ts`; change `src/messaging/history-routes.ts`; create `tests/key-handover.test.ts`
@@ -107,6 +108,7 @@ Expected: `5 pass`, `0 fail`; exit code 0.
   - `jsonResponse` in `src/http/respond.ts`: `jsonResponse(status: number, body: unknown, headers?: Record<string, string>): Response` (M1-S1-T05)
   - `readJsonBody` in `src/http/respond.ts`: `readJsonBody(req: Request, limitBytes: number): Promise<Outcome<unknown>>` (M1-S1-T05)
   - `TokenVerifier` in `src/auth/tokens.ts`: `interface TokenVerifier { verify(token: string): Promise<Outcome<Claims>> }` (M1-S1-T06)
+  - `readBearerToken` in `src/auth/routes.ts`: `readBearerToken(req: Request): string | null` (M1-S1-T07)
   - `DeviceRegistry` in `src/devices/registry.ts`: `interface DeviceRegistry { register(account: string, input: DeviceInput, address: string): Promise<Outcome<"created" | "updated">>; remove(account: string, deviceId: string): boolean; isRegistered(account: string, deviceId: string): boolean; keysOf(account: string): DeviceKey[] }` (M1-S2-T01)
 
 **Goal.** A device of an account adds a wrapped key for another device of the same account to a history copy. The new device can then decrypt the copy.
@@ -115,7 +117,7 @@ Expected: `5 pass`, `0 fail`; exit code 0.
 1. Change `src/messaging/history.ts`: `History` gets `addKey(messageId, deviceId, enc, wrappedKey)`. It reads the envelope of the copy, parses it and looks for a recipient entry with the device identifier.
 2. An entry that is already there gives `failure("conflict", "The device already has a key for this message.")`. A copy that does not exist gives `failure("not_found", "The message is not in the history.")`.
 3. Otherwise `addKey` appends the entry to the recipients of the envelope and writes the envelope back with `JSON.stringify`. The `enc` value must be 32 bytes and the `wrapped_key` value 48 bytes in base64url, otherwise the result is `failure("bad_request", "The wrapped key is not valid.")`.
-4. Change `src/messaging/history-routes.ts`: add `POST /v1/history/:message_id/keys`. It verifies the connection token, reads the body with `readJsonBody(req, 131072)` and takes the keys `device_id`, `enc` and `wrapped_key`.
+4. Change `src/messaging/history-routes.ts`: add `POST /v1/history/:message_id/keys`. It reads the connection token with `readBearerToken(req)` and verifies it with the verifier, where a token that is null is not valid. It reads the body with `readJsonBody(req, 131072)` and takes the keys `device_id`, `enc` and `wrapped_key`.
 5. The device of the body must be registered to the account of the token, otherwise the answer is status 403 with `{"error":"forbidden"}`. A copy of another account gives the same status 403.
 6. The answers are status 201 with `{"added":true}`, and status 409, 404 and 400 for the other results of `addKey`.
 
@@ -123,11 +125,11 @@ Expected: `5 pass`, `0 fail`; exit code 0.
 
 | Test name | File | Asserts |
 | --- | --- | --- |
-| `ENC-21: a wrapped key is added to a history copy` | `tests/key-handover.test.ts` | After a `POST` request to `/v1/history/m1/keys` for the device `d3`, the copy `m1` has a recipient entry for `d3` in its envelope. |
-| `ENC-22: a key for a copy of another account gets 403` | same | A `POST` request for the copy of `a1` with a token of `a2` gets status 403. |
-| `ENC-23: a key for a device of another account gets 403` | same | A `POST` request with a token of `a1` for the device `d9` of `a2` gets status 403. |
-| `ENC-24: a second key for the same device gets 409` | same | A second `POST` request for `m1` and `d3` gets status 409, and the copy has one entry for `d3`. |
-| `ENC-25: a key for an unknown message gets 404` | same | A `POST` request to `/v1/history/00000000-0000-0000-0000-000000000000/keys` gets status 404. |
+| `ENC-21: a wrapped key is added to a history copy` | `tests/key-handover.test.ts` | After a `POST` request to `/v1/history/m1/keys` with `Authorization: Bearer <token>` for the device `d3`, the copy `m1` has a recipient entry for `d3` in its envelope. |
+| `ENC-22: a key for a copy of another account gets 403` | same | A `POST` request for the copy of `a1` with `Authorization: Bearer <token>` of `a2` gets status 403. |
+| `ENC-23: a key for a device of another account gets 403` | same | A `POST` request with `Authorization: Bearer <token>` of `a1` for the device `d9` of `a2` gets status 403. |
+| `ENC-24: a second key for the same device gets 409` | same | A second `POST` request for `m1` and `d3` with `Authorization: Bearer <token>` gets status 409, and the copy has one entry for `d3`. |
+| `ENC-25: a key for an unknown message gets 404` | same | A `POST` request to `/v1/history/00000000-0000-0000-0000-000000000000/keys` with `Authorization: Bearer <token>` gets status 404. |
 
 **Acceptance**
 
@@ -339,13 +341,13 @@ Expected: `2 pass`, `0 fail`; exit code 0.
 
 | Test name | File | Asserts |
 | --- | --- | --- |
-| `PSH-19: an endpoint outside the allowlist gets 400` | `tests/webpush-endpoint.test.ts` | With the allowlist `fcm.googleapis.com`, a registration with the endpoint `https://example.com/push` gets status 400. |
-| `PSH-20: an endpoint with a loopback address gets 400` | same | With the allowlist `localhost` and no transport, a registration with the endpoint `https://localhost/push` gets status 400. |
-| `PSH-28: a subscription with a wrong key length gets 400` | same | A token without `keys`, a `p256dh` of 64 bytes and an `auth` of 15 bytes each get status 400. |
-| `PSH-29: a subscription with expirationTime gets 201` | same | A valid subscription with `expirationTime` 1 gets status 201. |
-| `PSH-30: the stored token has the endpoint and the keys` | same | `readDevice` gives a token that parses to an object with `endpoint` and a `keys` object with `p256dh` and `auth`. |
-| `PSH-31: an endpoint without https gets 400` | same | With the allowlist `fcm.googleapis.com`, a registration with the endpoint `http://fcm.googleapis.com/push` gets status 400. |
-| `PSH-32: an endpoint with an IP address gets 400` | same | With the allowlist `127.0.0.1`, a registration with the endpoint `https://127.0.0.1/push` gets status 400. |
+| `PSH-19: an endpoint outside the allowlist gets 400` | `tests/webpush-endpoint.test.ts` | With `Authorization: Bearer <token>` and the allowlist `fcm.googleapis.com`, a registration with the endpoint `https://example.com/push` gets status 400. |
+| `PSH-20: an endpoint with a loopback address gets 400` | same | With `Authorization: Bearer <token>`, the allowlist `localhost` and no transport, a registration with the endpoint `https://localhost/push` gets status 400. |
+| `PSH-28: a subscription with a wrong key length gets 400` | same | With `Authorization: Bearer <token>`, a token without `keys`, a `p256dh` of 64 bytes and an `auth` of 15 bytes each get status 400. |
+| `PSH-29: a subscription with expirationTime gets 201` | same | With `Authorization: Bearer <token>`, a valid subscription with `expirationTime` 1 gets status 201. |
+| `PSH-30: the stored token has the endpoint and the keys` | same | After a registration with `Authorization: Bearer <token>`, `readDevice` gives a token that parses to an object with `endpoint` and a `keys` object with `p256dh` and `auth`. |
+| `PSH-31: an endpoint without https gets 400` | same | With `Authorization: Bearer <token>` and the allowlist `fcm.googleapis.com`, a registration with the endpoint `http://fcm.googleapis.com/push` gets status 400. |
+| `PSH-32: an endpoint with an IP address gets 400` | same | With `Authorization: Bearer <token>` and the allowlist `127.0.0.1`, a registration with the endpoint `https://127.0.0.1/push` gets status 400. |
 
 **Acceptance**
 
@@ -587,8 +589,8 @@ Expected: `2 pass`, `0 fail`; exit code 0.
 2. Create `tests/audit.test.ts` with the test of the table. It does each action of Table 1 of Security controls one time: open a session, reject a session, revoke an account, register a device, change a key, remove a device, change topic settings, reject a publish request and exceed a rate limit.
 3. Create `scripts/demo-s3.ts`. The script starts a test issuer, a test provider and the app with a temporary data directory, a publish credential, the provider URLs, a manual clock and the transport `{ ca: provider.ca, resolve: () => Promise.resolve(["93.184.216.34"]), agent: provider.agent }`.
 4. The script generates a VAPID key pair with `generateVAPIDKeys` of the `web-push` package and writes the private key into a file of mode `0600`. It sets `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY_FILE`, `VAPID_SUBJECT` `mailto:ops@example.org` and `WEBPUSH_ENDPOINT_ALLOWLIST` `localhost`.
-5. It registers the device `a2-device-1` for `a2` with the platform `apns` and a device token, sends a publish request to `a2` on the topic `alerts` without a session, advances the clock until the test provider records the APNs request, and prints `push notification sent for topic alerts`.
-6. It registers the device `a2-device-2` for `a2` with the platform `webpush`, a device public key of 32 bytes and the subscription of `makeSubscription(provider.webpushUrl)`, and it sends a publish request to `a2` on the topic `alerts` with the display text `display-marker-4`.
+5. It registers the device `a2-device-1` for `a2` with the platform `apns`, a device token and the header `Authorization: Bearer <token>`, sends a publish request to `a2` on the topic `alerts` without a session, advances the clock until the test provider records the APNs request, and prints `push notification sent for topic alerts`.
+6. It registers the device `a2-device-2` for `a2` with the platform `webpush`, the header `Authorization: Bearer <token>`, a device public key of 32 bytes and the subscription of `makeSubscription(provider.webpushUrl)`, and it sends a publish request to `a2` on the topic `alerts` with the display text `display-marker-4`.
 7. It advances the clock until the test provider records the Web Push request, decrypts the recorded bytes with `decryptPayload`, and prints `web push notification sent for topic alerts` and `payload text display-marker-4`.
 8. It reads `/metrics`, prints the lines that start with `push_sent_total`, stops the app and exits with code 0.
 
@@ -596,7 +598,7 @@ Expected: `2 pass`, `0 fail`; exit code 0.
 
 | Test name | File | Asserts |
 | --- | --- | --- |
-| `SEC-9: each action of the table writes its audit event` | `tests/audit.test.ts` | After the nine actions, the collected lines have the audit events `session_opened`, `session_rejected`, `account_revoked`, `device_registered`, `device_key_changed`, `device_removed`, `topic_settings_changed`, `publish_rejected` and `rate_limited`. |
+| `SEC-9: each action of the table writes its audit event` | `tests/audit.test.ts` | After the nine actions, the collected lines have the audit events `session_opened`, `session_rejected`, `account_revoked`, `device_registered`, `device_key_changed`, `device_removed`, `topic_settings_changed`, `publish_rejected` and `rate_limited`. Each request of the actions that carries a token has the header `Authorization: Bearer <token>`. |
 
 **Acceptance**
 

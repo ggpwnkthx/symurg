@@ -359,6 +359,7 @@ Expected: `8 pass`, `0 fail`; exit code 0.
   - `createRevocation` in `src/auth/revocation.ts`: `createRevocation(store: Store): Revocation`
   - `Revocation` in `src/auth/revocation.ts`: `interface Revocation { revoke(account: string): void; restore(account: string): void; isRevoked(account: string): boolean }`
   - `revocationRoutes` in `src/auth/routes.ts`: `revocationRoutes(revocation: Revocation, config: Config, logger: Logger): Route[]`
+  - `readBearerToken` in `src/auth/routes.ts`: `readBearerToken(req: Request): string | null`
 - Uses:
   - `failure` in `src/result.ts`: `failure(reason: string, message: string): Failure` (M1-S1-T01)
   - `Store` in `src/store/store.ts`: `interface Store { run(sql: string, params?: unknown[]): void; get<T>(sql: string, params?: unknown[]): T | null; all<T>(sql: string, params?: unknown[]): T[]; close(): void }` (M1-S1-T04)
@@ -370,8 +371,8 @@ Expected: `8 pass`, `0 fail`; exit code 0.
 **Steps**
 1. Create `src/auth/credentials.ts` with `hashCredential` and `checkCredential`. The hash is the SHA-256 of the UTF-8 bytes in hexadecimal, and `checkCredential` compares the hash with each stored hash with `crypto.timingSafeEqual`.
 2. Create `src/auth/revocation.ts` with `createRevocation` and `Revocation`. `revoke` writes the account into `revocations` with `insert or replace`, `restore` deletes the row, and `isRevoked` reads the row.
-3. Create `src/auth/routes.ts` with `revocationRoutes`. The routes are `POST /v1/accounts/:account/revocation` and `DELETE /v1/accounts/:account/revocation`.
-4. The handler reads the `Authorization` header. Without the prefix `Bearer ` or without a match in `config.operatorCredentials` through `checkCredential`, it answers `jsonResponse(401, { error: "unauthorized" })`.
+3. Create `src/auth/routes.ts` with `readBearerToken` and `revocationRoutes`. `readBearerToken` reads the `Authorization` header and gives the part after the prefix `Bearer `, or null when the header is absent or has another prefix. The routes are `POST /v1/accounts/:account/revocation` and `DELETE /v1/accounts/:account/revocation`.
+4. The handler reads the token with `readBearerToken(req)`. A token that is null or has no match in `config.operatorCredentials` through `checkCredential` gets `jsonResponse(401, { error: "unauthorized" })`.
 5. `POST` revokes the account and answers `jsonResponse(200, { account: params.account, revoked: true })`, and `DELETE` restores it and answers with `revoked` false.
 6. Each request writes the audit event `account_revoked` with the account, the address and the result `ok` or `denied`.
 7. Add the routes to the router in `src/app.ts`.
@@ -382,6 +383,7 @@ Expected: `8 pass`, `0 fail`; exit code 0.
 | --- | --- | --- |
 | `SEC-13: another method is not accepted` | `tests/revocation.test.ts` | A `GET` request to `/v1/accounts/a1/revocation` gets status 405. |
 | `SEC-14: a request without an operator credential gets 401` | same | A `POST` request without an `Authorization` header gets status 401 and the body `{"error":"unauthorized"}`. |
+| `SEC-14: a header without the Bearer prefix gets 401` | same | A `POST` request with the header `Authorization: token-marker-1` gets status 401, and `readBearerToken` gives null for it. |
 | `SEC-15: a revocation stays until it is removed` | same | After a `POST` request for `a1`, `isRevoked("a1")` is true, and after a `DELETE` request it is false. |
 | `SEC-16: only the hash of a credential is stored` | same | `hashCredential("c1")` is 64 hexadecimal characters, and the configuration of the app holds that hash and not `c1`. |
 
@@ -392,7 +394,7 @@ bun test tests/revocation.test.ts
 bun run check
 ```
 
-Expected: `4 pass`, `0 fail`; exit code 0.
+Expected: `5 pass`, `0 fail`; exit code 0.
 
 **Done when**
 - [ ] `src/auth/credentials.ts` stores no credential.
@@ -401,7 +403,7 @@ Expected: `4 pass`, `0 fail`; exit code 0.
 ### M1-S1-T08 Register devices with their public keys
 
 - Size: medium
-- Depends on: M1-S1-T03, M1-S1-T04, M1-S1-T05, M1-S1-T06
+- Depends on: M1-S1-T03, M1-S1-T04, M1-S1-T05, M1-S1-T06, M1-S1-T07
 - Implements: PSH-1, PSH-2, PSH-3, PSH-4, PSH-5, PSH-6, ENC-1, ENC-2
 - Read: docs/specs/push/push-notifications.md section 4.1 "Device registration"; docs/specs/encryption/end-to-end-encryption.md section 4.1 "Device public keys"
 - Files: create `src/devices/registry.ts`; create `src/devices/routes.ts`; change `src/app.ts`; create `tests/device-register.test.ts`
@@ -418,6 +420,7 @@ Expected: `4 pass`, `0 fail`; exit code 0.
   - `jsonResponse` in `src/http/respond.ts`: `jsonResponse(status: number, body: unknown, headers?: Record<string, string>): Response` (M1-S1-T05)
   - `readJsonBody` in `src/http/respond.ts`: `readJsonBody(req: Request, limitBytes: number): Promise<Outcome<unknown>>` (M1-S1-T05)
   - `TokenVerifier` in `src/auth/tokens.ts`: `interface TokenVerifier { verify(token: string): Promise<Outcome<Claims>> }` (M1-S1-T06)
+  - `readBearerToken` in `src/auth/routes.ts`: `readBearerToken(req: Request): string | null` (M1-S1-T07)
 
 **Goal.** A client with a valid connection token registers its device with a platform, a device token and a public key.
 
@@ -428,7 +431,7 @@ Expected: `4 pass`, `0 fail`; exit code 0.
 4. A device identifier that the account already has gets its platform and token replaced, and `register` gives `success("updated")`. A new device identifier gives `success("created")`.
 5. If the public key of a known device changes, `register` writes the audit event `device_key_changed` with the account, the address and the result `ok`.
 6. If the token is already in `devices` for another account, `register` deletes that row and writes the audit event `device_removed` for the other account.
-7. Create `src/devices/routes.ts` with `deviceRoutes`. The route is `POST /v1/devices`. It verifies the connection token with the verifier, answers status 401 with `{"error":"unauthorized"}` for an invalid token, status 400 with `{"error":"bad_request"}` for an invalid registration, status 201 for `created` and status 200 for `updated`.
+7. Create `src/devices/routes.ts` with `deviceRoutes`. The route is `POST /v1/devices`. It reads the connection token with `readBearerToken(req)` and verifies it with the verifier. A token that is null or not valid gets status 401 with `{"error":"unauthorized"}`. An invalid registration gets status 400 with `{"error":"bad_request"}`, a new device gets status 201 and a known device gets status 200.
 8. Add the route to the router in `src/app.ts`, and pass the list of the platforms whose provider settings are complete.
 
 **Tests**
@@ -437,12 +440,12 @@ Expected: `4 pass`, `0 fail`; exit code 0.
 | --- | --- | --- |
 | `PSH-1: another method is not accepted` | `tests/device-register.test.ts` | A `GET` request to `/v1/devices` gets status 405. |
 | `PSH-2: a registration without a token gets 401` | same | A `POST` request without an `Authorization` header gets status 401. |
-| `PSH-3: an unknown platform gets 400` | same | A registration with the platform `sms` gets status 400. |
-| `PSH-4: a new device gets 201 and a known device gets 200` | same | The first registration of `d1` for `a1` gets status 201, and the second gets status 200. |
-| `PSH-5: a new registration replaces the token` | same | After the registration of `d1` with the token `t2`, the row of `d1` in `devices` has the token `t2`. |
-| `PSH-6: a token of another account moves to the new account` | same | After `d9` of `a2` registers the token `t1` of `d1` of `a1`, the table `devices` has no row for `a1` and `d1`. |
-| `ENC-1: a registration without a valid public key gets 400` | same | A registration without `public_key` and a registration with a `public_key` of 31 bytes each get status 400. |
-| `ENC-2: a new public key replaces the old key` | same | After the registration of `d1` with the key `k2`, the row of `d1` has the public key `k2` and the audit events contain `device_key_changed`. |
+| `PSH-3: an unknown platform gets 400` | same | A registration with the header `Authorization: Bearer <token>` and the platform `sms` gets status 400. |
+| `PSH-4: a new device gets 201 and a known device gets 200` | same | The first registration of `d1` for `a1` with `Authorization: Bearer <token>` gets status 201, and the second gets status 200. |
+| `PSH-5: a new registration replaces the token` | same | After the registration of `d1` with `Authorization: Bearer <token>` and the token `t2`, the row of `d1` in `devices` has the token `t2`. |
+| `PSH-6: a token of another account moves to the new account` | same | After `d9` of `a2` registers the token `t1` of `d1` of `a1` with `Authorization: Bearer <token>`, the table `devices` has no row for `a1` and `d1`. |
+| `ENC-1: a registration without a valid public key gets 400` | same | With `Authorization: Bearer <token>`, a registration without `public_key` and a registration with a `public_key` of 31 bytes each get status 400. |
+| `ENC-2: a new public key replaces the old key` | same | After the registration of `d1` with `Authorization: Bearer <token>` and the key `k2`, the row of `d1` has the public key `k2` and the audit events contain `device_key_changed`. |
 
 **Acceptance**
 
@@ -740,7 +743,7 @@ Expected: `3 pass`, `0 fail`; exit code 0.
 2. The function then waits until `inFlight()` is 0, at most 10 seconds, and it calls `server.stop()` and `store.close()`.
 3. Change `src/app.ts`: the fetch handler answers status 503 with `{"error":"unavailable"}` for `/v1/connect` when the app does not accept sessions. `beginShutdown` runs the first part of the shutdown, and `stop` runs the whole function.
 4. Change `src/main.ts`: `main` calls the shutdown function on the signals `SIGINT` and `SIGTERM`.
-5. Create `scripts/demo-s1.ts`. The script starts a test issuer, starts the app with a temporary data directory and a manual clock, and registers the device `demo-device-1` for the account `a1` with an HTTP request.
+5. Create `scripts/demo-s1.ts`. The script starts a test issuer, starts the app with a temporary data directory and a manual clock, and registers the device `demo-device-1` for the account `a1` with an HTTP request and the header `Authorization: Bearer <token>`.
 6. The script opens a session, prints `session opened for account a1`, advances the clock until the first heartbeat arrives, prints `heartbeat received`, sends no frame, prints `session closed with code 1001` when the session closes, and stops the app.
 
 **Tests**

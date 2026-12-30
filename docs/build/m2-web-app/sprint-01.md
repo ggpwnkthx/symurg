@@ -139,10 +139,10 @@ Expected: `3 pass`, `0 fail`; exit code 0.
 
 **Steps**
 1. Add an inline classic script to `web/index.html`. The script sets `window.webApp` to an object with `isIos`, `isInstalled`, `hasPushApi`, `pageState`, `render` and `start`, and it calls `start()` on the `load` event of `window`.
-2. `isIos` is true when the User-Agent string contains `iPhone`, `iPad` or `iPod`. `isInstalled` is true when `navigator.standalone` is true or `window.matchMedia("(display-mode: standalone)").matches` is true.
+2. `isIos` is true when the User-Agent string contains `iPhone`, `iPad` or `iPod`, and when `navigator.platform` is `MacIntel` and `navigator.maxTouchPoints` is above 1. `isInstalled` is true when `navigator.standalone` is true or `window.matchMedia("(display-mode: standalone)").matches` is true.
 3. `hasPushApi` is true when `Notification` is defined, `navigator.serviceWorker` exists and `PushManager` exists in `window`.
 4. `pageState(input)` gives the name of the first state of the table whose condition is true, or an empty string when no condition is true. The input has `ios`, `installed`, `pushApi`, `permission` and `status`.
-5. `render(state)` puts the message of the state into the element `message`, shows the element `control` only in the states `ready`, `token` and `failed`, shows the element `token` only in `token` and `failed`, and shows the element `steps` only in `install`.
+5. `render(state)` puts the message of the state into the element `message`, shows the element `control` only in the states `ready`, `token` and `failed`, shows the element `token` in the states `ready`, `token` and `failed`, and shows the element `steps` only in `install`.
 6. The element `control` has the text `Enable notifications`.
 7. `start()` calls `navigator.serviceWorker.register("/sw.js", { scope: "/" })` and `fetch("/vapid-public-key.json")`. When both have answered and `fetch` gave status 200, it reads `Notification.permission` and calls `render` with the state of the page.
 8. Create `tests/web-app-page.ts` with `loadPage`. It reads the script of `web/index.html`, runs it with `new Function` and stubs for `window`, `navigator`, `document`, `fetch`, `Notification`, `localStorage` and `crypto`. The stub of `crypto` has `getRandomValues` and `randomUUID` and no `subtle`.
@@ -154,8 +154,9 @@ Expected: `3 pass`, `0 fail`; exit code 0.
 | `WEB-6: the page links the manifest and registers the worker` | `tests/web-app-state.test.ts` | The head of `web/index.html` has a `link` element with `rel` `manifest` and `href` `/manifest.json`, and after `start()` the calls hold `register` with `/sw.js` and `{ scope: "/" }`. |
 | `WEB-7: the web app is installed in standalone mode` | same | `isInstalled()` is true with `navigator.standalone` true, true when the media query matches, and false with neither. |
 | `WEB-8: a tab on iOS shows the install steps` | same | With an iPhone User-Agent, `navigator.standalone` false and the Push API, `render` shows `Add this website to your Home Screen, then open it from there.`, hides `control` and shows `steps`. |
+| `WEB-8: a tab on an iPad shows the install steps` | same | With a Macintosh User-Agent, `navigator.platform` `MacIntel`, `navigator.maxTouchPoints` 5 and `navigator.standalone` false, `isIos()` is true and `render` shows `Add this website to your Home Screen, then open it from there.` and hides `control`. |
 | `WEB-9: a browser without the Push API shows no control` | same | With `Notification` undefined, `render` shows `This browser cannot receive push notifications.` and hides `control`. |
-| `WEB-10: the state ready shows the control` | same | With the Push API and the permission `default`, `render` shows `Tap Enable notifications. Your device then asks for the permission.` and shows `control` with the text `Enable notifications`. |
+| `WEB-10: the state ready shows the control and the token field` | same | With the Push API and the permission `default`, `render` shows `Tap Enable notifications. Your device then asks for the permission.`, shows `control` with the text `Enable notifications` and shows `token`. |
 | `WEB-11: the control waits for the worker and the key` | same | With a pending `register` and a pending `fetch`, `control` is hidden, and after both resolve `control` is shown. |
 | `WEB-13: the state denied shows no control` | same | With the permission `denied`, `render` shows `Notifications are off. Turn them on in Settings.` and hides `control`. |
 
@@ -336,7 +337,7 @@ Expected: `4 pass`, `0 fail`; exit code 0.
 1. Create `scripts/demo-m2.ts`. The script starts a test issuer, a test provider and the app with a temporary data directory, a publish credential, a manual clock and the transport `{ ca: provider.ca, resolve: () => Promise.resolve(["93.184.216.34"]), agent: provider.agent }`.
 2. The script generates a VAPID key pair with `generateVAPIDKeys` of the `web-push` package and writes the private key into a file of mode `0600`. It sets `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY_FILE`, `VAPID_SUBJECT` `mailto:ops@example.org` and `WEBPUSH_ENDPOINT_ALLOWLIST` `localhost`.
 3. It sends a `GET` request to each path of the table with the header `X-Forwarded-Proto: https`, and it prints `web app files served`.
-4. It registers the device `a2-device-1` for `a2` with the platform `webpush`, a device public key of 32 bytes and the subscription of `makeSubscription(provider.webpushUrl)`, and it prints `device registered with status 201`.
+4. It registers the device `a2-device-1` for `a2` with the platform `webpush`, the header `Authorization: Bearer <token>`, a device public key of 32 bytes and the subscription of `makeSubscription(provider.webpushUrl)`, and it prints `device registered with status 201`.
 5. It sends a publish request to `a2` on the topic `alerts` with the display text `display-marker-4` and no session.
 6. It advances the clock until the test provider records the Web Push request, decrypts the recorded bytes with `decryptPayload`, and prints `web push notification sent for topic alerts` and `payload text display-marker-4`.
 7. It loads `web/sw.js` with `loadWorker`, calls `push` with the decrypted payload, and prints `notification shown with title New message`.
@@ -371,6 +372,7 @@ None.
 | --- | --- |
 | WEB-7 | A person opens the web app from the Home Screen of an iPhone with iOS 16.4 or later and sees the control `Enable notifications` and no install message. |
 | WEB-8 | A person opens the page in a Safari tab on an iPhone with iOS 16.4 or later and sees `Add this website to your Home Screen, then open it from there.` and no control. |
+| WEB-8 | A person opens the page in a Safari tab on an iPad with iPadOS 16.4 or later and sees `Add this website to your Home Screen, then open it from there.` and no control. |
 | WEB-12 | A person opens the web app from the Home Screen, sees no permission request, taps `Enable notifications` and gets the permission request of iOS. |
 | WEB-13 | A person taps `Enable notifications` on an iPhone, denies the permission and sees `Notifications are off. Turn them on in Settings.` and no control. |
 | WEB-14 | A person grants the permission on an iPhone, and the gateway receives one device registration for the first open and one for the second open. |

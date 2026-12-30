@@ -27,7 +27,7 @@ How to read a sprint entry:
 Directory: docs/build/m1-gateway/
 Goal: A gateway accepts authenticated sessions, delivers encrypted messages to the devices of an account and sends push notifications.
 Exit demonstration: `bun run scripts/demo-s3.ts`
-Expected result: `push notification sent for topic alerts`, `web push notification sent for topic alerts` and `push_sent_total{platform="webpush"} 1`
+Expected result: `push notification sent for topic alerts`, `web push notification sent for topic alerts`, `push_sent_total{platform="apns"} 1` and `push_sent_total{platform="webpush"} 1`
 
 1. Run `bun install` in the repository.
 2. Run `bun run check` and make sure that every test passes.
@@ -115,6 +115,7 @@ Expected result: `web push notification sent for topic alerts` and `notification
 | PSH-21 | M1-S3 | A person sends a Web Push notification to a real browser subscription and checks that it appears. |
 | WEB-7 | M2-S1 | A person opens the web app from the Home Screen of an iPhone with iOS 16.4 or later and checks that the page shows the control `Enable notifications` and no install message. |
 | WEB-8 | M2-S1 | A person opens the page in a Safari tab on an iPhone with iOS 16.4 or later and checks that it shows the steps for the Home Screen and no control. |
+| WEB-8 | M2-S1 | A person opens the page in a Safari tab on an iPad with iPadOS 16.4 or later and checks that it shows the steps for the Home Screen and no control. |
 | WEB-12 | M2-S1 | A person opens the web app from the Home Screen, checks that iOS shows no permission request, taps `Enable notifications` and checks that iOS asks for the permission. |
 | WEB-13 | M2-S1 | A person taps `Enable notifications` on an iPhone, denies the permission and checks that the page shows `Notifications are off. Turn them on in Settings.` and no control. |
 | WEB-14 | M2-S1 | A person grants the permission on an iPhone, closes the web app and opens it again, and checks that the gateway receives a second device registration. |
