@@ -86,7 +86,7 @@ The third column gives the title of each specification that has the term in its 
 - The states of a key package are `available`, `taken` and `used`. Table 2 of End-to-end encryption gives the definitions.
 - The states of a grant are `granted`, `replied` and `revoked`. Table 2 of Messaging gives the definitions.
 - The results of a push notification are `sent`, `rejected` and `unknown`. Table 1 of Push notifications gives the definitions.
-- The states of the page of the web app are `install`, `unsupported`, `signin`, `denied`, `ready`, `on` and `failed`. Table 2 of Web app gives the definitions.
+- The states of the page of the web app are `install`, `unsupported`, `signin_failed`, `signin`, `denied`, `ready`, `on` and `failed`. Table 2 of Web app gives the definitions.
 
 ## Decisions about words
 

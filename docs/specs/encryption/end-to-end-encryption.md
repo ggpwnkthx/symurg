@@ -148,6 +148,9 @@ The gateway checks the wire format, the group, the epoch and the size of an appl
 It cannot read the content, because it holds no key of the group.
 The gateway stores an application message and sends it without a change to its bytes.
 
+The gateway measures the size of an application message on its base64url text in the frame.
+Thus the largest application message is 36 KiB of bytes, because base64url text has four characters for three bytes.
+
 ### 4.6 The order of the group events
 
 A group event is a commit, a welcome or an application message.
@@ -262,7 +265,7 @@ The number ENC-1 is out of use.
 
 ### The application messages
 
-- **ENC-7** The gateway must reject an application message that is larger than 48 KiB.
+- **ENC-7** The gateway must reject an application message whose base64url text in the frame is larger than 48 KiB.
 - **ENC-74** The gateway must reject an application message whose wire format is not a private message.
 - **ENC-75** The gateway must reject an application message whose epoch is not the current epoch of its group.
 - **ENC-76** The gateway must reject an application message from a session whose member is not a member of the group.
@@ -350,7 +353,7 @@ Refer to MSG-45 to MSG-54 of Messaging for the group of a message and the permis
 | ENC-71 | Register client device `d2` for account `a1` with a key package. Read the `group_sync` frame of the device group of `a1`. Make sure that the frame names `d2` in its additions and carries no key package. |
 | ENC-72 | Add device `d2` to the device group of `a1`. Remove device `d2`. Read the `group_sync` frame of the group. Make sure that the frame names the leaf of `d2` in its removals. |
 | ENC-73 | Create the device group of `a1` from the session of `d1`. Add `d2` with a commit from `d1`. Make sure that the session of `d1` receives a `group_sync` frame that names `d2` in its joined members. |
-| ENC-7 | Send a publish request with an application message of 49153 bytes. Make sure that the gateway answers with status 413. |
+| ENC-7 | Send a publish request whose `message` value has 49153 base64url characters. Make sure that the gateway answers with status 413. Send a `publish` frame whose `message` value has 49153 base64url characters. Make sure that the gateway answers with an `error` frame and keeps the session open. |
 | ENC-74 | Send a publish frame whose message is a public message. Make sure that the gateway answers with an `error` frame with the code `bad_request`. |
 | ENC-75 | Send a publish frame with an application message of epoch 0 in a group at epoch 1. Make sure that the gateway answers with an `error` frame with the code `conflict`. |
 | ENC-76 | Send a publish frame for the device group of `a1` from the session of device `d2` of account `a2`. Make sure that the gateway answers with an `error` frame with the code `forbidden`. |
