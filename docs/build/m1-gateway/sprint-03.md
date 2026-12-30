@@ -51,10 +51,14 @@ Expected: exit code 0; exit code 0
   - `decodeMessage` in `src/mls/codec.ts`: `decodeMessage(bytes: Uint8Array): Outcome<MlsMessage>`
   - `CheckedKeyPackage` in `src/mls/key-packages.ts`: `interface CheckedKeyPackage { ref: string; signatureKey: string; notAfter: number; token: string }`
   - `checkKeyPackage` in `src/mls/key-packages.ts`: `checkKeyPackage(bytes: Uint8Array, member: MemberRef, claims: TokenClaims, token: string, config: Config, clock: Clock, ownerOf: (signatureKey: string) => Promise<MemberRef | null>): Promise<Outcome<CheckedKeyPackage>>`
-  - `TestMember` in `tests/mls-client.ts`: `interface TestMember { key: TestKey; keyPackage(token: string, days?: number): Promise<Uint8Array>; group(groupId: Uint8Array): Promise<TestGroup> }`
-  - `TestGroup` in `tests/mls-client.ts`: `interface TestGroup { create(): Promise<void>; commit(proposals: TestProposal[]): Promise<TestCommit>; message(text: string): Promise<Uint8Array>; join(welcome: Uint8Array): Promise<void>; process(message: Uint8Array): Promise<string | null> }`
+  - `TestMember` in `tests/mls-client.ts`: `interface TestMember { key: TestKey; keyPackage(token: string, days?: number): Promise<Uint8Array> }`
   - `createTestMember` in `tests/mls-client.ts`: `createTestMember(): Promise<TestMember>`
-- Uses: none
+- Uses:
+  - `Clock` in `src/clock.ts`: `interface Clock { now(): number }` (M1-S1-T01)
+  - `Config` in `src/config.ts`: `interface Config // every setting of the gateway with its default` (M1-S1-T02)
+  - `MemberRef` in `src/session/sessions.ts`: `type MemberRef = { kind: "device"; account: string; deviceId: string } | { kind: "service"; service: string }` (M1-S2-T04)
+  - `TestKey` in `tests/issuer.ts`: `interface TestKey { kid: string; privateKey: CryptoKey; publicJwk: JsonWebKey; thumbprint: string }` (M1-S1-T06)
+  - `TokenClaims` in `src/auth/tokens.ts`: `interface TokenClaims { subject: string; audience: string; scopes: string[]; expiresAt: number; notBefore: number; jkt: string }` (M1-S1-T07)
 
 **Goal.** The gateway decodes a key package, verifies its signature and checks that its leaf belongs to the member that presents it. A key package that fails a check is refused with its reason.
 
@@ -66,7 +70,7 @@ Expected: exit code 0; exit code 0
 5. The protocol version must be `mls10`, the cipher suite must be `MLS_CIPHER_SUITE`, the lifetime must end at most 30 days after its start and must not have ended. The failures are `failure("suite", "The protocol version or the cipher suite of the key package is not the configured one.")` and `failure("lifetime", "The lifetime of the key package is not valid.")`.
 6. The credential must be the connection token of the request, and the `cnf.jkt` claim of that token must be the thumbprint of the signature key of the leaf. The failures are `failure("credential", "The credential of the key package is not the connection token of the request.")` and `failure("binding", "The connection token is not bound to the signature key of the leaf.")`.
 7. The signature key must not be registered to another member, and the init key must differ from the encryption key of the leaf. The failures are `failure("key", "The signature key is already registered to another member.")` and `failure("init_key", "The init key of the key package equals the encryption key of its leaf.")`.
-8. Create `tests/mls-client.ts` with `TestMember`, `TestGroup` and `createTestMember`. The client uses `ts-mls` with the cipher suite 1, puts the connection token into the basic credential of the leaf, and sends each commit as a public message.
+8. Create `tests/mls-client.ts` with `TestMember` and `createTestMember`. The client uses `ts-mls` with the cipher suite 1 and puts the connection token into the basic credential of the leaf.
 
 **Tests**
 
@@ -98,7 +102,8 @@ Expected: `8 pass`, `0 fail`; exit code 0
 
 - Size: medium
 - Depends on: M1-S3-T01
-- Implements: ENC-26, ENC-34, ENC-35, ENC-36, ENC-37, ENC-38, ENC-39
+- Implements: ENC-26, ENC-34, ENC-35, ENC-36, ENC-37, ENC-39
+- Secondary: ENC-32, SEC-26
 - Read: docs/specs/encryption/end-to-end-encryption.md section 4.3 "Key packages and credentials"; docs/specs/encryption/end-to-end-encryption.md section 4.4 "Commits"
 - Files: change `src/mls/key-packages.ts`; create `src/mls/routes.ts`; change `src/devices/routes.ts`; change `src/server.ts`; create `tests/key-package-pool.test.ts`
 - Gives:
@@ -106,12 +111,22 @@ Expected: `8 pass`, `0 fail`; exit code 0
   - `KeyPackagePool` in `src/mls/key-packages.ts`: `interface KeyPackagePool { add(member: MemberRef, checked: CheckedKeyPackage, bytes: Uint8Array): Promise<Outcome<void>>; sweep(): Promise<void>; ownerOf(signatureKey: string): Promise<MemberRef | null> }`
   - `KeyPackageDirectory` in `src/mls/key-packages.ts`: `interface KeyPackageDirectory { take(owner: MemberRef, requester: MemberRef, count: number): Promise<Uint8Array[]>; markUsed(ref: string, groupId: string, committer: MemberRef): Promise<boolean>; get(ref: string): Promise<StoredKeyPackage | undefined> }`
   - `KeyPackages` in `src/mls/key-packages.ts`: `interface KeyPackages extends KeyPackagePool, KeyPackageDirectory { available(member: MemberRef): Promise<StoredKeyPackage[]> }`
-  - `createKeyPackages` in `src/mls/key-packages.ts`: `createKeyPackages(store: Store, config: Config, clock: Clock): KeyPackages`
-  - `keyPackageRoutes` in `src/mls/routes.ts`: `keyPackageRoutes(keyPackages: KeyPackages, deps: AuthDeps, config: Config, clock: Clock, limits: RateLimiter): Route[]`
-  - `DeviceChecks` in `src/devices/routes.ts`: `interface DeviceChecks { subscription(value: unknown): Outcome<unknown>; endpoint(endpoint: string): Promise<Outcome<void>> }`
-  - `deviceRoutes` in `src/devices/routes.ts`: `deviceRoutes(devices: Devices, deps: AuthDeps, keyPackages: KeyPackages, checks: DeviceChecks, onRemoved: (member: MemberRef) => Promise<void>): Route[]`
+  - `createKeyPackages` in `src/mls/key-packages.ts`: `createKeyPackages(store: Store, config: Config, clock: Clock, metrics: Metrics): KeyPackages`
+  - `keyPackageStatus` in `src/mls/key-packages.ts`: `keyPackageStatus(reason: string): number`
+  - `keyPackageRoutes` in `src/mls/routes.ts`: `keyPackageRoutes(keyPackages: KeyPackages, deps: AuthDeps, config: Config, clock: Clock): Route[]`
+  - `deviceRoutes` in `src/devices/routes.ts`: `deviceRoutes(devices: Devices, deps: AuthDeps, keyPackages: KeyPackages, onRemoved: (member: MemberRef) => Promise<void>): Route[]`
 - Uses:
+  - `AuthDeps` in `src/auth/request.ts`: `interface AuthDeps { config: Config; keys: IssuerKeys; clock: Clock; nonces: NonceStore; revocations: Revocations }` (M1-S1-T10)
+  - `authStatus` in `src/auth/request.ts`: `authStatus(reason: string): 401 | 403` (M1-S1-T08)
+  - `CheckedKeyPackage` in `src/mls/key-packages.ts`: `interface CheckedKeyPackage { ref: string; signatureKey: string; notAfter: number; token: string }` (M1-S3-T01)
   - `checkKeyPackage` in `src/mls/key-packages.ts`: `checkKeyPackage(bytes: Uint8Array, member: MemberRef, claims: TokenClaims, token: string, config: Config, clock: Clock, ownerOf: (signatureKey: string) => Promise<MemberRef | null>): Promise<Outcome<CheckedKeyPackage>>` (M1-S3-T01)
+  - `Clock` in `src/clock.ts`: `interface Clock { now(): number }` (M1-S1-T01)
+  - `Config` in `src/config.ts`: `interface Config // every setting of the gateway with its default` (M1-S1-T02)
+  - `Devices` in `src/devices/devices.ts`: `interface Devices extends DeviceReader { register(account: string, input: RegisterInput): Promise<Outcome<RegisterResult>>; remove(account: string, deviceId: string): Promise<boolean>; touch(account: string, deviceId: string): Promise<void> }` (M1-S2-T01)
+  - `MemberRef` in `src/session/sessions.ts`: `type MemberRef = { kind: "device"; account: string; deviceId: string } | { kind: "service"; service: string }` (M1-S2-T04)
+  - `Metrics` in `src/ops/metrics.ts`: `interface Metrics { add(name: string, labels?: Record<string, string>, value?: number): void; set(name: string, labels?: Record<string, string>, value?: number): void; text(): string }` (M1-S1-T11)
+  - `Route` in `src/http/router.ts`: `interface Route { method: string; path: string; handler: Handler }` (M1-S1-T05)
+  - `Store` in `src/store/store.ts`: `interface Store { put<T>(collection: string, key: string, value: T): Promise<void>; get<T>(collection: string, key: string): Promise<T | undefined>; list<T>(collection: string): Promise<T[]>; delete(collection: string, key: string): Promise<void>; close(): Promise<void> }` (M1-S1-T04)
 
 **Goal.** Each member has a pool of five available key packages. The gateway gives a key package to one member only, and a commit can use only a key package that its committer has taken.
 
@@ -119,23 +134,24 @@ Expected: `8 pass`, `0 fail`; exit code 0
 1. Change `src/mls/key-packages.ts`: add `StoredKeyPackage`, `KeyPackagePool`, `KeyPackageDirectory`, `KeyPackages` and `createKeyPackages`. The records are in the collection `key_packages` with the reference of the key package as key.
 2. `add` refuses a member that already has `KEY_PACKAGES_PER_MEMBER` key packages in the state `available`: `failure("pool", "The member already has the maximum number of available key packages.")`. It refuses a key package whose lifetime has ended: `failure("lifetime", "The lifetime of the key package has ended.")`.
 3. `take` gives up to `count` key packages in the state `available` of the owner, sets their state to `taken` and sets `takenBy` to the requester. `markUsed` changes a key package from `taken` to `used` when the committer is the member that took it, and gives false otherwise.
-4. `add` refuses a signature key that `ownerOf` gives to another member: `failure("key", "The signature key is already registered to another member.")`. `sweep` removes the available key packages whose lifetime has ended, and `available` lists the available key packages of a member.
+4. `add` refuses a signature key that `ownerOf` gives to another member: `failure("key", "The signature key is already registered to another member.")`. `sweep` removes the available key packages whose lifetime has ended, and `available` lists the available key packages of a member. The gauge `key_packages_available` is the number of key packages in the state `available`.
 5. Create `src/mls/routes.ts` with `keyPackageRoutes`. The route `POST /v1/services/{service}/key-packages` authenticates the request, checks that the subject of the token is the service of the path, checks each key package with `checkKeyPackage` and adds it to the pool. It answers status 201 with the number of key packages.
-6. The route answers status 403 for a token of another subject, status 400 for an invalid key package, status 409 for a full pool and status 429 for more than `KEY_PACKAGE_REQUESTS_PER_MINUTE` requests per minute.
-7. Change `src/devices/routes.ts`: `deviceRoutes` takes the key packages and the checks of a device. A registration with `key_packages` checks each key package with `checkKeyPackage` for the member of the device and adds it to the pool, and an invalid key package gives status 400.
-8. Change `src/server.ts`: it creates the key packages and adds their routes.
+6. The route answers with the status of `authStatus` for a failed check of the request, status 403 for a token of another subject, status 400 for an invalid key package and status 409 for the reasons `key` and `pool`. `keyPackageStatus` gives 409 for `key` and `pool` and 400 for every other reason.
+7. Change `src/devices/routes.ts`: `deviceRoutes` takes the key packages. A registration with `key_packages` checks each key package with `checkKeyPackage` for the member of the device and adds it to the pool. An invalid key package gets the status of `keyPackageStatus`.
+8. Change `src/server.ts`: it creates the key packages, adds their routes and adds `keyPackages.sweep()` to the sweep of the gateway.
 
 **Tests**
 
 | Test name | File | Asserts |
 | --- | --- | --- |
-| `ENC-26: a service posts its key packages to its own path` | `tests/key-package-pool.test.ts` | A `POST` request to `/v1/services/p1/key-packages` with a valid key package gets status 201, and the same request to `/v1/services/p2/key-packages` gets status 403. |
+| `ENC-26: a service posts its key packages only at its own path with POST` | `tests/key-package-pool.test.ts` | A `PUT` request to `/v1/services/p1/key-packages` with a valid token of `p1` gets status 405, a `POST` request to `/v1/key-packages` gets status 404, a `POST` request to `/v1/services/p1/key-packages` with a valid key package gets status 201, and the same request to `/v1/services/p2/key-packages` gets status 403. |
+| `ENC-32: a key package with the signature key of another member gets 409` | same | A `POST` request to `/v1/services/p1/key-packages` with a key package whose signature key is registered to another member gets status 409. |
 | `ENC-34: the sixth available key package is refused` | same | After five key packages of a member, a sixth gets status 409, and the member still has five available key packages. |
 | `ENC-35: a key package that is given to a member is taken` | same | After `take` for a requester, the state of the key package is `taken`, its `takenBy` is the requester, and the member has four available key packages. |
 | `ENC-36: a key package that the committer has not taken cannot be used` | same | `markUsed` gives false for a key package in the state `available` and for a key package that another member took. |
 | `ENC-37: a commit changes the key package to used` | same | `markUsed` with the member that took it changes the state to `used` and sets the group identifier, and the key package is no longer available. |
-| `ENC-38: the 61st request in a minute gets 429` | same | With a manual clock, 60 requests for key packages in one minute are accepted and the next one gets status 429. |
-| `ENC-39: a key package whose lifetime has ended is refused` | same | A key package whose lifetime ended one second ago gets status 400. |
+| `ENC-39: a key package whose lifetime has ended is refused` | same | A key package whose lifetime ended one second ago gets status 400, and after the sweep of the gateway the gauge `key_packages_available` counts no key package whose lifetime has ended. |
+| `SEC-26: a key package for a revoked account gets 403` | same | After `gateway.revocations.revoke("p1")`, a `POST` request to `/v1/services/p1/key-packages` with a valid token of `p1` gets status 403. |
 
 **Acceptance**
 
@@ -144,7 +160,7 @@ bun test tests/key-package-pool.test.ts
 bun run check
 ```
 
-Expected: `7 pass`, `0 fail`; exit code 0
+Expected: `8 pass`, `0 fail`; exit code 0
 
 **Done when**
 - [ ] A key package in the state `used` stays in the store and is never given again.
@@ -154,11 +170,21 @@ Expected: `7 pass`, `0 fail`; exit code 0
 
 - Size: medium
 - Depends on: M1-S3-T02
-- Implements: ENC-3, ENC-4, ENC-5, ENC-6, ENC-89, ENC-90
+- Implements: ENC-3, ENC-4, ENC-5, ENC-6, ENC-89, ENC-90, ENC-38
+- Secondary: ENC-35
 - Read: docs/specs/encryption/end-to-end-encryption.md section 4.3 "Key packages and credentials"; docs/specs/encryption/end-to-end-encryption.md section 4.10 "What the gateway cannot do"
-- Files: change `src/mls/routes.ts`; create `tests/key-package-directory.test.ts`
-- Gives: none
-- Uses: none
+- Files: change `src/mls/routes.ts`; change `src/server.ts`; create `tests/key-package-directory.test.ts`
+- Gives:
+  - `keyPackageRoutes` in `src/mls/routes.ts`: `keyPackageRoutes(keyPackages: KeyPackages, deps: AuthDeps, config: Config, clock: Clock, limits: RateLimiter, audit: Audit): Route[]`
+- Uses:
+  - `Audit` in `src/log/logger.ts`: `type Audit = (event: AuditEvent, account: string, address: string, result: string) => void` (M1-S1-T03)
+  - `AuthDeps` in `src/auth/request.ts`: `interface AuthDeps { config: Config; keys: IssuerKeys; clock: Clock; nonces: NonceStore; revocations: Revocations }` (M1-S1-T10)
+  - `authStatus` in `src/auth/request.ts`: `authStatus(reason: string): 401 | 403` (M1-S1-T08)
+  - `Clock` in `src/clock.ts`: `interface Clock { now(): number }` (M1-S1-T01)
+  - `Config` in `src/config.ts`: `interface Config // every setting of the gateway with its default` (M1-S1-T02)
+  - `KeyPackages` in `src/mls/key-packages.ts`: `interface KeyPackages extends KeyPackagePool, KeyPackageDirectory { available(member: MemberRef): Promise<StoredKeyPackage[]> }` (M1-S3-T02)
+  - `RateLimiter` in `src/session/limits.ts`: `interface RateLimiter { allow(bucket: string, limit: number, windowSeconds: number): { allowed: boolean; retryAfter: number }; sweep(): void }` (M1-S2-T03)
+  - `Route` in `src/http/router.ts`: `interface Route { method: string; path: string; handler: Handler }` (M1-S1-T05)
 
 **Goal.** A member with a valid connection token reads the key packages of the client devices of an account and of a service. The answer holds nothing else about the devices.
 
@@ -166,8 +192,9 @@ Expected: `7 pass`, `0 fail`; exit code 0
 1. Change `src/mls/routes.ts`: add the route `GET /v1/accounts/{account}/key-packages`. It authenticates the request, takes the key packages of the client devices of the account in the state `available`, and answers status 200 with a JSON array. Each element has the keys `device_id` and `key_package`, and the key package is base64url.
 2. The answer holds no device token, no platform and no web push subscription. An account without client devices gets an empty list.
 3. Add the route `GET /v1/services/{service}/key-packages`. It answers with the available key packages of the service in the same form, and each element has the key `service`.
-4. A request without a valid connection token gets status 401 for both paths. A member can read the key packages of another account, because a sender needs them to add the devices of a recipient.
-5. Each request counts toward the limit of `KEY_PACKAGE_REQUESTS_PER_MINUTE` of the requester.
+4. A failed check of the request gets the status of `authStatus` for both paths. A member can read the key packages of another account, because a sender needs them to add the devices of a recipient.
+5. Each request to the three paths counts toward the limit of `KEY_PACKAGE_REQUESTS_PER_MINUTE` of the subject of its token. A request above the limit gets status 429, and the route writes the audit event `rate_limited` with the subject, the address and the result `429`.
+6. Change `src/server.ts`: it passes the limit module and the audit function to the key package routes.
 
 **Tests**
 
@@ -179,6 +206,8 @@ Expected: `7 pass`, `0 fail`; exit code 0
 | `ENC-6: an account without client devices gets an empty list` | same | The answer for an account without a device, and for an account with a notifier only, is `[]`. |
 | `ENC-89: the directory gives the key packages of a service` | same | After a service posted one key package, `GET /v1/services/p1/key-packages` gives one element with the key `service` set to `p1`. |
 | `ENC-90: the service directory without a token gets 401` | same | A `GET` request to `/v1/services/p1/key-packages` without an `Authorization` header gets status 401. |
+| `ENC-35: the directory gives a key package one time` | same | After the registration of a client device of `a1` with one key package, the first `GET` request to `/v1/accounts/a1/key-packages` with a token of `a2` gives the key package, and the second request gives `[]`. |
+| `ENC-38: the 61st request in a minute gets 429` | same | With a manual clock, 60 requests to `/v1/accounts/a1/key-packages` in one minute are accepted, and the 61st gets status 429 and writes the audit event `rate_limited`. |
 
 **Acceptance**
 
@@ -187,7 +216,7 @@ bun test tests/key-package-directory.test.ts
 bun run check
 ```
 
-Expected: `6 pass`, `0 fail`; exit code 0
+Expected: `8 pass`, `0 fail`; exit code 0
 
 **Done when**
 - [ ] The directory gives no key package in the state `taken` or `used`.
@@ -208,17 +237,25 @@ Expected: `6 pass`, `0 fail`; exit code 0
   - `Groups` in `src/groups/groups.ts`: `interface Groups { create(member: MemberRef, input: GroupInput): Promise<Outcome<Group>>; get(id: string): Promise<Group | undefined>; find(kind: GroupKind, accounts: string[], service: string | null): Promise<Group | undefined>; save(group: Group): Promise<void>; list(): Promise<Group[]> }`
   - `createGroups` in `src/groups/groups.ts`: `createGroups(store: Store, clock: Clock): Groups`
   - `groupFrameHandlers` in `src/groups/frames.ts`: `groupFrameHandlers(groups: Groups, config: Config, limits: RateLimiter, clock: Clock, audit: Audit, metrics: Metrics): FrameHandlers`
-- Uses: none
+- Uses:
+  - `Audit` in `src/log/logger.ts`: `type Audit = (event: AuditEvent, account: string, address: string, result: string) => void` (M1-S1-T03)
+  - `Clock` in `src/clock.ts`: `interface Clock { now(): number }` (M1-S1-T01)
+  - `Config` in `src/config.ts`: `interface Config // every setting of the gateway with its default` (M1-S1-T02)
+  - `FrameHandlers` in `src/session/sessions.ts`: `type FrameHandlers = Record<string, (session: Session, frame: Record<string, unknown>) => void>` (M1-S2-T04)
+  - `MemberRef` in `src/session/sessions.ts`: `type MemberRef = { kind: "device"; account: string; deviceId: string } | { kind: "service"; service: string }` (M1-S2-T04)
+  - `Metrics` in `src/ops/metrics.ts`: `interface Metrics { add(name: string, labels?: Record<string, string>, value?: number): void; set(name: string, labels?: Record<string, string>, value?: number): void; text(): string }` (M1-S1-T11)
+  - `RateLimiter` in `src/session/limits.ts`: `interface RateLimiter { allow(bucket: string, limit: number, windowSeconds: number): { allowed: boolean; retryAfter: number }; sweep(): void }` (M1-S2-T03)
+  - `Store` in `src/store/store.ts`: `interface Store { put<T>(collection: string, key: string, value: T): Promise<void>; get<T>(collection: string, key: string): Promise<T | undefined>; list<T>(collection: string): Promise<T[]>; delete(collection: string, key: string): Promise<void>; close(): Promise<void> }` (M1-S1-T04)
 
 **Goal.** A member creates a group with a `create_group` frame. The gateway records the creator as the only member at epoch 0 and answers with the identifier and the epoch.
 
 **Steps**
 1. Create `src/groups/groups.ts` with `GroupKind`, `GroupMember`, `Group`, `GroupInput`, `Groups` and `createGroups`. The records are in the collection `groups` with the base64url of the group identifier as key, and the identifier is 32 bytes.
 2. `create` accepts only the kinds `device`, `service` and `conversation`: `failure("kind", "The kind of the group is not valid.")`. The accounts must be one for `device`, one with a service for `service`, and two for `conversation`: `failure("accounts", "The accounts of the group do not fit its kind.")`.
-3. The identifier must be 32 bytes and must not be in use: `failure("id", "The identifier of the group is not valid.")`.
+3. The identifier must be 32 bytes: `failure("id", "The identifier of the group is not valid.")`. An identifier that is in use gives `failure("id_in_use", "The identifier of the group is already in use.")`.
 4. The creator is the only member at epoch 0, at the leaf 0. The gateway stores the current epoch and the members of each group.
 5. Create `src/groups/frames.ts` with `groupFrameHandlers`. The handler of `create_group` reads the fields `group_id`, `kind`, `accounts` and `service`, calls `create`, and answers the frame `group_created` with the keys `group_id` and `epoch`.
-6. A failure of `create` answers an `error` frame with the code `bad_request` and the status 400. The audit event `group_created` is written for a new group.
+6. A failure of `create` answers an `error` frame: `bad_request` with the status 400 for `kind`, `accounts` and `id`, and `conflict` with the status 409 for `id_in_use`. The audit event `group_created` is written for a new group.
 7. Change `src/server.ts`: it creates the groups, adds the handler of `create_group` to the frame handlers, and sets the gauge `groups_active`.
 
 **Tests**
@@ -227,7 +264,7 @@ Expected: `6 pass`, `0 fail`; exit code 0
 | --- | --- | --- |
 | `ENC-40 ENC-48: a create_group frame creates a group at epoch 0` | `tests/groups.test.ts` | A session that sends a `create_group` frame with a group identifier of 32 bytes, the kind `device` and the accounts `["a1"]` receives `{"type":"group_created","epoch":0}` with the same identifier. |
 | `ENC-41: the creator is the only member at epoch 0` | same | After the creation, the stored group has the epoch 0 and one member, the device of the session at the leaf 0. |
-| `ENC-42: an identifier that is not 32 bytes or is in use is refused` | same | A frame with a group identifier of 16 bytes, and a frame with the identifier of an existing group, each get an `error` frame with the code `bad_request`. |
+| `ENC-42: an identifier that is not 32 bytes or is in use is refused` | same | A frame with a group identifier of 16 bytes gets an `error` frame with the code `bad_request`, and a frame with the identifier of an existing group gets an `error` frame with the code `conflict`. |
 | `ENC-43: another kind is refused` | same | A frame with the kind `room` gets an `error` frame with the code `bad_request`. |
 | `ENC-47: the epoch and the members survive a restart` | same | After a restart of the gateway on the same data directory, the group is still there with the epoch `0` and its member at the leaf `0`. |
 | `ENC-40: a group is created only from a frame` | same | A `POST` request to `/v1/groups` gets status 404. |
@@ -251,24 +288,24 @@ Expected: `6 pass`, `0 fail`; exit code 0
 - Depends on: M1-S3-T04
 - Implements: ENC-44, ENC-45, ENC-46
 - Read: docs/specs/encryption/end-to-end-encryption.md section 4.2 "The kinds of groups"
-- Files: change `src/groups/groups.ts`; create `tests/group-kinds.test.ts`
+- Files: change `src/groups/groups.ts`; change `src/groups/frames.ts`; create `tests/group-kinds.test.ts`
 - Gives: none
 - Uses: none
 
-**Goal.** The gateway keeps one group for each device account, for each account with a service and for each pair of accounts. A creator that the kind of the group does not permit is refused.
+**Goal.** The gateway keeps one unbroken group for each device account, for each account with a service and for each pair of accounts. A creator that the kind of the group does not permit is refused.
 
 **Steps**
 1. Change `src/groups/groups.ts`: `create` checks the creator against the kind of the group. A `device` group needs a client device of its account. A `service` group needs the service or a client device of its account. A `conversation` group needs a client device of one of its two accounts. Otherwise the result is `failure("creator", "The kind of the group does not permit its creator.")`.
-2. `find` looks a group up by its kind, its sorted accounts and its service. `create` refuses a second group for the same kind, accounts and service: `failure("exists", "A group of this kind and these accounts already exists.")`. The handler answers the code `conflict` for that reason.
-3. The limit of `GROUPS_PER_MINUTE` groups per minute counts the groups of the member, and the handler answers an `error` frame with the code `rate_limited` for the eleventh group.
+2. The handler answers the code `forbidden` for the reason `creator`. `find` looks a group up by its kind, its sorted accounts and its service. `create` counts only unbroken groups: it refuses a second group of the same purpose when the first is not broken, with `failure("exists", "A group of this kind and these accounts already exists.")`. The handler answers the code `conflict`.
+3. The limit of `GROUPS_PER_MINUTE` counts the `create_group` frames of a member, and the handler checks it before it calls `create`. The eleventh frame of a member in one minute gets an `error` frame with the code `rate_limited` and the status 429, whatever the first ten frames created.
 
 **Tests**
 
 | Test name | File | Asserts |
 | --- | --- | --- |
-| `ENC-44: a creator that the kind does not permit is refused` | `tests/group-kinds.test.ts` | A device of `a1` that creates a `device` group for `a2`, and a device of `a1` that creates a `service` group for `a2` and the service `p1`, each get an `error` frame with the code `bad_request`. |
+| `ENC-44: a creator that the kind does not permit is refused` | `tests/group-kinds.test.ts` | A device of `a1` that creates a `device` group for `a2`, and a device of `a1` that creates a `service` group for `a2` and the service `p1`, each get an `error` frame with the code `forbidden`. |
 | `ENC-45: a second group for the same purpose is refused` | same | A second `device` group for `a1` gets an `error` frame with the code `conflict`, and a `service` group for `a1` and `p1` is accepted. |
-| `ENC-46: the eleventh group in a minute is refused` | same | With a manual clock, ten groups of a member in one minute are created and the next one gets an `error` frame with the code `rate_limited`. |
+| `ENC-46: the eleventh group in a minute is refused` | same | With a manual clock, a member that sends ten `create_group` frames in one minute gets no `rate_limited` answer, and the eleventh frame gets an `error` frame with the code `rate_limited`. |
 
 **Acceptance**
 
@@ -295,12 +332,23 @@ Expected: `3 pass`, `0 fail`; exit code 0
   - `CommitView` in `src/groups/commits.ts`: `interface CommitView { groupId: string; epoch: number; senderLeaf: number; proposals: CommitProposal[] }`
   - `CommitPlan` in `src/groups/commits.ts`: `interface CommitPlan { adds: { ref: string; member: MemberRef; welcomeIndex: number }[]; removes: number[]; updates: { leaf: number; signatureKey: string }[] }`
   - `readCommit` in `src/groups/commits.ts`: `readCommit(bytes: Uint8Array): Outcome<CommitView>`
+  - `TestMember` in `tests/mls-client.ts`: `interface TestMember { key: TestKey; keyPackage(token: string, days?: number): Promise<Uint8Array>; group(groupId: Uint8Array): Promise<TestGroup> }`
+  - `TestGroup` in `tests/mls-client.ts`: `interface TestGroup { create(): Promise<void>; commit(proposals: TestProposal[]): Promise<TestCommit>; message(text: string): Promise<Uint8Array>; join(welcome: Uint8Array): Promise<void>; process(message: Uint8Array): Promise<string | null> }`
   - `TestCommit` in `tests/mls-client.ts`: `interface TestCommit { commit: Uint8Array; welcome: Uint8Array | null; epoch: number }`
   - `TestProposal` in `tests/mls-client.ts`: `type TestProposal = { kind: "add"; keyPackage: Uint8Array } | { kind: "remove"; leaf: number } | { kind: "update" }`
   - `CommitDeps` in `src/groups/commits.ts`: `interface CommitDeps { config: Config; clock: Clock; limits: RateLimiter; keyPackages: KeyPackages; keys: IssuerKeys }`
   - `checkCommit` in `src/groups/commits.ts`: `checkCommit(view: CommitView, group: Group | undefined, session: Session, welcomes: unknown[], deps: CommitDeps): Promise<Outcome<CommitPlan>>`
 - Uses:
+  - `Clock` in `src/clock.ts`: `interface Clock { now(): number }` (M1-S1-T01)
+  - `Config` in `src/config.ts`: `interface Config // every setting of the gateway with its default` (M1-S1-T02)
   - `decodeMessage` in `src/mls/codec.ts`: `decodeMessage(bytes: Uint8Array): Outcome<MlsMessage>` (M1-S3-T01)
+  - `Group` in `src/groups/groups.ts`: `interface Group { id: string; kind: GroupKind; accounts: string[]; service: string | null; epoch: number; members: GroupMember[]; broken: boolean; lastEvent: number; createdAt: number }` (M1-S3-T04)
+  - `IssuerKeys` in `src/auth/issuer.ts`: `interface IssuerKeys { keys(kid: string): Promise<Outcome<CryptoKey[]>>; refresh(): Promise<Outcome<void>>; sweep(): Promise<void>; readable(): boolean }` (M1-S1-T06)
+  - `KeyPackages` in `src/mls/key-packages.ts`: `interface KeyPackages extends KeyPackagePool, KeyPackageDirectory { available(member: MemberRef): Promise<StoredKeyPackage[]> }` (M1-S3-T02)
+  - `MemberRef` in `src/session/sessions.ts`: `type MemberRef = { kind: "device"; account: string; deviceId: string } | { kind: "service"; service: string }` (M1-S2-T04)
+  - `RateLimiter` in `src/session/limits.ts`: `interface RateLimiter { allow(bucket: string, limit: number, windowSeconds: number): { allowed: boolean; retryAfter: number }; sweep(): void }` (M1-S2-T03)
+  - `Session` in `src/session/sessions.ts`: `interface Session { id: string; state: "waiting" | "open"; member: MemberRef | null; claims: TokenClaims | null; openedAt: number; lastFrameAt: number; lastBeatAt: number; socket: Socket }` (M1-S2-T04)
+  - `TestKey` in `tests/issuer.ts`: `interface TestKey { kid: string; privateKey: CryptoKey; publicJwk: JsonWebKey; thumbprint: string }` (M1-S1-T06)
 
 **Goal.** The gateway reads the epoch, the sender and the proposals of a commit and checks each one against the group and the session. It cannot verify the signature of a commit, because it holds no ratchet tree.
 
@@ -312,6 +360,7 @@ Expected: `3 pass`, `0 fail`; exit code 0
 5. A remove proposal must name the leaf of a member of the group: `failure("remove", "The commit removes a leaf that is not a member of the group.")`.
 6. The member must not send more than `COMMITS_PER_MINUTE_PER_GROUP` commits per minute to the group: `failure("rate", "Too many commits for this group.")`.
 7. The plan lists the adds with the reference of the key package and the index of the welcome, the removed leaves and the updated leaves. The checks of the adds and of the updates are in the next card.
+8. Change `tests/mls-client.ts`: add `TestGroup`, `TestCommit`, `TestProposal` and the method `group` of `TestMember`. A test group sends each commit as a public message.
 
 **Tests**
 
@@ -390,28 +439,39 @@ Expected: `7 pass`, `0 fail`; exit code 0
 - Size: medium
 - Depends on: M1-S3-T07
 - Implements: ENC-2, ENC-49, ENC-62, ENC-63, ENC-64, ENC-65
+- Secondary: ENC-36, ENC-37, ENC-50, ENC-51, ENC-52, ENC-53
 - Read: docs/specs/encryption/end-to-end-encryption.md section 4.4 "Commits"; docs/specs/encryption/end-to-end-encryption.md section 4.6 "The order of the group events"
 - Files: create `src/groups/events.ts`; change `src/groups/frames.ts`; change `src/server.ts`; create `tests/commit-accept.test.ts`
 - Gives:
   - `GroupEvent` in `src/groups/events.ts`: `interface GroupEvent { groupId: string; number: number; member: MemberRef; kind: "commit" | "welcome" | "message"; epoch: number; sender: MemberRef | null; payload: string; createdAt: number; expiresAt: number; confirmedAt: number | null }`
   - `NewGroupEvent` in `src/groups/events.ts`: `interface NewGroupEvent { groupId: string; member: MemberRef; kind: "commit" | "welcome" | "message"; epoch: number; sender: MemberRef | null; payload: string; expiresAt: number }`
-  - `GroupEventWriter` in `src/groups/events.ts`: `interface GroupEventWriter { append(event: NewGroupEvent): Promise<GroupEvent>; confirm(groupId: string, member: MemberRef, number: number): Promise<boolean>; removeMember(member: MemberRef): Promise<void>; sweep(): Promise<void> }`
+  - `GroupEventWriter` in `src/groups/events.ts`: `interface GroupEventWriter { append(event: NewGroupEvent): Promise<void>; confirm(groupId: string, member: MemberRef, number: number): Promise<boolean>; removeMember(member: MemberRef, groupId?: string): Promise<void> }`
   - `GroupEventReader` in `src/groups/events.ts`: `interface GroupEventReader { pending(member: MemberRef): Promise<GroupEvent[]>; ofGroup(groupId: string): Promise<GroupEvent[]> }`
   - `GroupEvents` in `src/groups/events.ts`: `interface GroupEvents extends GroupEventWriter, GroupEventReader {}`
   - `createGroupEvents` in `src/groups/events.ts`: `createGroupEvents(store: Store, clock: Clock): GroupEvents`
   - `groupFrameHandlers` in `src/groups/frames.ts`: `groupFrameHandlers(groups: Groups, events: GroupEvents, config: Config, limits: RateLimiter, clock: Clock, audit: Audit, metrics: Metrics, keys: IssuerKeys): FrameHandlers`
-- Uses: none
+- Uses:
+  - `Audit` in `src/log/logger.ts`: `type Audit = (event: AuditEvent, account: string, address: string, result: string) => void` (M1-S1-T03)
+  - `Clock` in `src/clock.ts`: `interface Clock { now(): number }` (M1-S1-T01)
+  - `Config` in `src/config.ts`: `interface Config // every setting of the gateway with its default` (M1-S1-T02)
+  - `FrameHandlers` in `src/session/sessions.ts`: `type FrameHandlers = Record<string, (session: Session, frame: Record<string, unknown>) => void>` (M1-S2-T04)
+  - `Groups` in `src/groups/groups.ts`: `interface Groups { create(member: MemberRef, input: GroupInput): Promise<Outcome<Group>>; get(id: string): Promise<Group | undefined>; find(kind: GroupKind, accounts: string[], service: string | null): Promise<Group | undefined>; save(group: Group): Promise<void>; list(): Promise<Group[]> }` (M1-S3-T04)
+  - `IssuerKeys` in `src/auth/issuer.ts`: `interface IssuerKeys { keys(kid: string): Promise<Outcome<CryptoKey[]>>; refresh(): Promise<Outcome<void>>; sweep(): Promise<void>; readable(): boolean }` (M1-S1-T06)
+  - `MemberRef` in `src/session/sessions.ts`: `type MemberRef = { kind: "device"; account: string; deviceId: string } | { kind: "service"; service: string }` (M1-S2-T04)
+  - `Metrics` in `src/ops/metrics.ts`: `interface Metrics { add(name: string, labels?: Record<string, string>, value?: number): void; set(name: string, labels?: Record<string, string>, value?: number): void; text(): string }` (M1-S1-T11)
+  - `RateLimiter` in `src/session/limits.ts`: `interface RateLimiter { allow(bucket: string, limit: number, windowSeconds: number): { allowed: boolean; retryAfter: number }; sweep(): void }` (M1-S2-T03)
+  - `Store` in `src/store/store.ts`: `interface Store { put<T>(collection: string, key: string, value: T): Promise<void>; get<T>(collection: string, key: string): Promise<T | undefined>; list<T>(collection: string): Promise<T[]>; delete(collection: string, key: string): Promise<void>; close(): Promise<void> }` (M1-S1-T04)
 
 **Goal.** A commit arrives in a `commit` frame of a session. The gateway advances the epoch of the group and records the new members. It adds a commit event for every other member and a welcome event for each new member.
 
 **Steps**
 1. Create `src/groups/events.ts` with `GroupEvent`, `NewGroupEvent`, `GroupEventWriter`, `GroupEventReader`, `GroupEvents` and `createGroupEvents`. The records are in the collection `events` with the key of the group, the number and the member. `append` gives the event the next number of its group.
-2. Change `src/groups/frames.ts`: the handler of the frame `commit` reads the fields `commit` and `welcomes`, decodes the commit, checks it, and answers. A failure answers an `error` frame: `bad_request` for the format and the proposals, `forbidden` for the sender and the member, `not_found` for the group, `conflict` for the epoch, the key and the add, and `rate_limited` for the rate.
-3. A commit is accepted only in a `commit` frame of a session, and the committer is the member of the session.
-4. An accepted commit increases the epoch of the group by one, marks each added key package as used, adds the new members, removes the removed leaves and replaces the signature key of an updated leaf.
-5. The gateway adds a commit event for every member of the group except the committer, and a welcome event for each added member. Each event carries the epoch of the commit and the bytes of the commit or of the welcome in base64url.
-6. The answer is the frame `commit_result` with the keys `group_id`, `epoch` and `accepted`. The audit events `member_added` and `member_removed` are written for the adds and the removes, and the metric `group_commits_total` increases.
-7. If an update replaces the signature key of a device, the gateway writes the audit event `device_key_changed`.
+2. Change `src/groups/frames.ts`: the handler of the frame `commit` reads the fields `commit` and `welcomes`, decodes the commit and checks it for the member of the session. A frame without a public commit message is malformed and gets an `error` frame with the code `bad_request` and the status 400.
+3. A commit for an unknown group gets an `error` frame with the code `not_found` and the status 404. A commit for a known group that fails a check gets a `commit_result` frame with the keys `group_id`, `accepted` and `code`, and `accepted` is false.
+4. The code is `bad_request` for `proposal`, `remove` and `welcome`, `forbidden` for `sender`, `member` and `update`, `conflict` for `epoch`, `key`, `add` and `size`, and `rate_limited` for `rate`.
+5. An accepted commit increases the epoch of the group by one, marks each added key package as used, adds the new members and replaces the signature key of an updated leaf. It removes the removed leaves and calls `removeMember` for each removed member with the identifier of the group.
+6. The gateway adds a commit event for every member of the group except the committer, and a welcome event for each added member. Each event carries the epoch of the commit and the bytes of the commit or of the welcome in base64url.
+7. The answer is the frame `commit_result` with the keys `group_id`, `epoch` and `accepted`, and `accepted` is true. The audit events `member_added`, `member_removed` and `device_key_changed` are written, and the metric `group_commits_total` increases.
 8. Change `src/server.ts`: it creates the group events and passes them to the handlers.
 
 **Tests**
@@ -424,6 +484,8 @@ Expected: `7 pass`, `0 fail`; exit code 0
 | `ENC-64: an added member gets a welcome event` | same | After a commit that adds a device, that device has one pending event whose `kind` is `welcome` and whose payload is the base64url of its welcome. |
 | `ENC-2: a new signature key of a device writes the audit event` | same | A commit with an update proposal writes the audit event `device_key_changed`. |
 | `ENC-49: a commit outside a frame gets 404` | same | A `POST` request to `/v1/groups/<id>/commits` gets status 404. |
+| `ENC-50 ENC-51 ENC-52 ENC-53: a rejected commit answers the code of its check` | same | A commit for another epoch gets a `commit_result` frame with `accepted` false and the code `conflict`, a commit of another leaf gets `forbidden`, a commit with a pre-shared key proposal gets `bad_request`, and a commit for an unknown group gets an `error` frame with the code `not_found`. |
+| `ENC-36 ENC-37: a commit adds only a key package that its committer has taken` | same | A commit that adds a key package in the state `available` gets a `commit_result` frame with the code `conflict`. After the committer takes the key package, a commit that adds it is accepted, and `GET /v1/accounts/a1/key-packages` then gives `[]`. |
 
 **Acceptance**
 
@@ -432,7 +494,7 @@ bun test tests/commit-accept.test.ts
 bun run check
 ```
 
-Expected: `6 pass`, `0 fail`; exit code 0
+Expected: `8 pass`, `0 fail`; exit code 0
 
 **Done when**
 - [ ] The gateway changes the group and the key packages in one step, so a failure leaves no half applied commit.
@@ -448,7 +510,12 @@ Expected: `6 pass`, `0 fail`; exit code 0
 - Gives:
   - `GroupEvents` in `src/groups/events.ts`: `interface GroupEvents extends GroupEventWriter, GroupEventReader { deliverable(member: MemberRef, inFlight: number): Promise<GroupEvent[]> }`
   - `deliverGroupEvents` in `src/groups/delivery.ts`: `deliverGroupEvents(events: GroupEvents, sessions: Sessions, member: MemberRef, inFlight: number): Promise<number>`
-- Uses: none
+- Uses:
+  - `GroupEvent` in `src/groups/events.ts`: `interface GroupEvent { groupId: string; number: number; member: MemberRef; kind: "commit" | "welcome" | "message"; epoch: number; sender: MemberRef | null; payload: string; createdAt: number; expiresAt: number; confirmedAt: number | null }` (M1-S3-T08)
+  - `GroupEventReader` in `src/groups/events.ts`: `interface GroupEventReader { pending(member: MemberRef): Promise<GroupEvent[]>; ofGroup(groupId: string): Promise<GroupEvent[]> }` (M1-S3-T08)
+  - `GroupEventWriter` in `src/groups/events.ts`: `interface GroupEventWriter { append(event: NewGroupEvent): Promise<void>; confirm(groupId: string, member: MemberRef, number: number): Promise<boolean>; removeMember(member: MemberRef, groupId?: string): Promise<void> }` (M1-S3-T08)
+  - `MemberRef` in `src/session/sessions.ts`: `type MemberRef = { kind: "device"; account: string; deviceId: string } | { kind: "service"; service: string }` (M1-S2-T04)
+  - `Sessions` in `src/session/sessions.ts`: `interface Sessions extends SessionReader { open(socket: Socket): void; message(socket: Socket, data: string | Uint8Array): void; closed(socket: Socket): void; send(member: MemberRef, frame: unknown): boolean; close(member: MemberRef, code: number): void; closeAll(code: number): void; sweep(): void }` (M1-S2-T04)
 
 **Goal.** Each event of a group has a number, and each member receives the events of a group in that order. A commit or a welcome reaches a member only after the member has confirmed every earlier event of the group.
 
@@ -457,7 +524,7 @@ Expected: `6 pass`, `0 fail`; exit code 0
 2. `deliverable` gives the pending events of a member that the gateway can send now, in the order of the group and of the number. It stops at the first commit or welcome of a group whose earlier events are not confirmed, and it stops when the member has `inFlight` events without a receipt.
 3. Create `src/groups/delivery.ts` with `deliverGroupEvents`. It takes the events of `deliverable` and sends each one as an `event` frame with the keys `group_id`, `number`, `kind`, `epoch`, `sender` and `payload`. It gives the number of sent events.
 4. `confirm` removes the pending event of the member and lets `deliverable` give the next events of the group. An event that was sent and has no receipt after `RECEIPT_TIMEOUT_SECONDS` is sent again at the next delivery.
-5. `sweep` removes a commit when every member of its epoch has confirmed it or has been removed. The events of a member without a session stay in the store.
+5. A commit event stays in the store until its member confirms it or a commit removes that member from the group. The events of a member without a session stay in the store.
 6. Change `src/server.ts`: the handler of the frame `receipt` confirms the event with its `group_id` and `number`, and the gateway delivers the events of a member when its session opens and after each accepted event.
 
 **Tests**
@@ -468,7 +535,7 @@ Expected: `6 pass`, `0 fail`; exit code 0
 | `ENC-79: a member receives the events in the order of their numbers` | same | A member with three pending message events receives them in the order 1, 2 and 3. |
 | `ENC-80: a barrier waits for the confirmation of the earlier events` | same | A member with a pending message 1 and a pending commit 2 receives the message 1 only, and after the receipt for 1 it receives the commit 2. |
 | `ENC-81: an event after a commit waits for the commit` | same | A member with a pending commit 1 and a pending message 2 receives neither until the receipt for the commit 1 arrives. |
-| `ENC-82: a commit stays until every member confirms it` | same | A commit for two members stays in the store after the first receipt, and after the second receipt `ofGroup` gives an empty list. |
+| `ENC-82: a commit stays until every member confirms it or is removed` | same | A commit for two members stays in the store after the first receipt, and after the second receipt `ofGroup` gives an empty list. A second commit stays in the store while its member sends no receipt, and after a commit removes that member from the group, `pending` gives no commit event for it. |
 
 **Acceptance**
 
@@ -494,13 +561,19 @@ Expected: `5 pass`, `0 fail`; exit code 0
   - `PendingChanges` in `src/groups/sync.ts`: `interface PendingChanges { additions: MemberRef[]; removals: number[] }`
   - `pendingChanges` in `src/groups/sync.ts`: `pendingChanges(group: Group, devices: DeviceReader, clock: Clock, idleDays: number): Promise<PendingChanges>`
   - `sendGroupSync` in `src/groups/sync.ts`: `sendGroupSync(group: Group, changes: PendingChanges, sessions: Sessions): number`
-- Uses: none
+- Uses:
+  - `Clock` in `src/clock.ts`: `interface Clock { now(): number }` (M1-S1-T01)
+  - `closeCodes` in `src/session/close-codes.ts`: `const closeCodes = { normal: 1000, idle: 1001, internal: 1011, restart: 1012, slow: 1013, badFrame: 4400, tokenInvalid: 4401, forbidden: 4403, authTimeout: 4408, tooLarge: 4413, rateLimited: 4429 } as const` (M1-S2-T04)
+  - `DeviceReader` in `src/devices/devices.ts`: `interface DeviceReader { get(account: string, deviceId: string): Promise<Device | undefined>; list(account: string): Promise<Device[]>; byToken(token: string): Promise<Device | undefined> }` (M1-S2-T01)
+  - `Group` in `src/groups/groups.ts`: `interface Group { id: string; kind: GroupKind; accounts: string[]; service: string | null; epoch: number; members: GroupMember[]; broken: boolean; lastEvent: number; createdAt: number }` (M1-S3-T04)
+  - `MemberRef` in `src/session/sessions.ts`: `type MemberRef = { kind: "device"; account: string; deviceId: string } | { kind: "service"; service: string }` (M1-S2-T04)
+  - `Sessions` in `src/session/sessions.ts`: `interface Sessions extends SessionReader { open(socket: Socket): void; message(socket: Socket, data: string | Uint8Array): void; closed(socket: Socket): void; send(member: MemberRef, frame: unknown): boolean; close(member: MemberRef, code: number): void; closeAll(code: number): void; sweep(): void }` (M1-S2-T04)
 
 **Goal.** The members of a group do not always equal the client devices that the group permits. The gateway tells the members which devices they must add and which leaves they must remove.
 
 **Steps**
 1. Create `src/groups/sync.ts` with `PendingChanges`, `pendingChanges` and `sendGroupSync`. `pendingChanges` computes the client devices that the group permits and does not have: the client devices of the account for `device` and for `service`, and the client devices of both accounts for `conversation`.
-2. `pendingChanges` computes the leaves of the members that the group must remove: a member whose device is no longer registered, and a client device whose `lastSeenAt` is more than `idleDays` days old.
+2. `pendingChanges` computes the leaves of the members that the group must remove: a member whose device is no longer registered, and a client device whose `lastSeenAt`, the time of its last session, is more than `idleDays` days old.
 3. `sendGroupSync` sends the frame `group_sync` to every open session of the members of the group. The frame has the keys `group_id`, `epoch`, `additions` and `removals`, and an addition is an object with the keys `account` and `device_id`.
 4. Change `src/groups/frames.ts`: the gateway sends a `group_sync` frame to each member of a group when the pending changes of the group change. After a commit that adds a member, it names the new member in a `group_sync` frame to the other members.
 5. Change `src/server.ts`: the function of a removed device closes the sessions of the device with `closeCodes.forbidden`, computes the pending changes of each group of the device and sends the `group_sync` frames. A removed device receives no group event from then on.
@@ -512,7 +585,7 @@ Expected: `5 pass`, `0 fail`; exit code 0
 | --- | --- | --- |
 | `ENC-71: the sync frame names the permitted devices that the group does not have` | `tests/group-sync.test.ts` | A `device` group of `a1` with one member, after the registration of a second client device of `a1`, sends a `group_sync` frame with one addition and an empty list of removals. |
 | `ENC-72: the sync frame names the leaves that the group must remove` | same | After the removal of a device that is a member of the group, the `group_sync` frame has the leaf of the device in `removals`. |
-| `ENC-69: a device without a session for 30 days is a removal` | same | With a manual clock, a member device whose `lastSeenAt` is 31 days old is in `removals`, and a device that is 29 days old is not. |
+| `ENC-69: a device without a session for 30 days is a removal` | same | With a manual clock, a member device that opened its last session 31 days ago is in `removals`, and a device that opened its last session 29 days ago is not. |
 | `ENC-67: a removed device receives no group event` | same | After the removal of a device, its session is closed with code 4403 and no `event` frame arrives on it. |
 | `ENC-68: a removed device is added to the removals of each of its groups` | same | A device that is a member of a `device` group and of a `service` group is in the `removals` of both groups after its removal. |
 | `ENC-70: a change of the pending changes sends a sync frame` | same | A `group_sync` frame is sent to the member when a second device registers, and no second frame is sent when nothing changes. |
@@ -545,7 +618,7 @@ Expected: `7 pass`, `0 fail`; exit code 0
 
 **Steps**
 1. Change `src/groups/frames.ts`: the handler of the frame `commit_invalid` reads the field `group_id` and marks the group as broken when the member of the session is a member of the group.
-2. Change `src/groups/groups.ts`: a broken group takes no commit and no application message. The handler of `commit` answers an `error` frame with the code `conflict` and the status 409 for a broken group, and the handler of an application message uses the same check.
+2. Change `src/groups/groups.ts`: a broken group takes no commit and no application message. The handler of `commit` answers a `commit_result` frame with the code `conflict` for a broken group, and the handler of an application message uses the same check.
 3. `create` accepts a new group of the same kind, accounts and service when the group of that purpose is broken. It removes the broken group and its pending events, and the new group starts at epoch 0.
 4. Create `scripts/demo-s3.ts`. The script starts a test gateway, registers two client devices of the account `a1` with key packages, opens a session for each device, and creates the device group of `a1` from the first device.
 5. The script adds the second device with a commit and prints `group at epoch 1 with 2 members`. The second device joins with the welcome of its `event` frame and prints `member joined from welcome`. The first device removes the second with a commit and prints `group at epoch 2 with 1 member`.
@@ -556,7 +629,7 @@ Expected: `7 pass`, `0 fail`; exit code 0
 | Test name | File | Asserts |
 | --- | --- | --- |
 | `ENC-83: a commit_invalid frame marks the group as broken` | `tests/group-broken.test.ts` | A member that sends a `commit_invalid` frame with the identifier of its group makes the stored group broken. |
-| `ENC-84: a broken group takes no commit` | same | After the group is broken, a `commit` frame for the group gets an `error` frame with the code `conflict`, and the stored group still has its epoch. |
+| `ENC-84: a broken group takes no commit` | same | After the group is broken, a `commit` frame for the group gets a `commit_result` frame with the code `conflict`, and the stored group still has its epoch. |
 | `ENC-85: a new group replaces a broken group` | same | A `create_group` frame with the same kind and accounts and a new identifier is accepted while the group is broken, and the broken group is gone. |
 
 **Acceptance**
