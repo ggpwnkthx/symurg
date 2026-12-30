@@ -16,17 +16,18 @@ How to read a sprint entry:
 
 | Sprint | Title | Requirements |
 | --- | --- | --- |
-| M1-S1 | Foundation and sessions | 71 |
+| M1-S1 | Foundation and sessions | 72 |
 | M1-S2 | Devices and messaging | 62 |
-| M1-S3 | History and push notifications | 31 |
-| Total | 3 sprints | 164 |
+| M1-S3 | History and push notifications | 47 |
+| M2-S1 | The web app and its notifications | 27 |
+| Total | 4 sprints | 208 |
 
 ## M1 gateway
 
 Directory: docs/build/m1-gateway/
 Goal: A gateway accepts authenticated sessions, delivers encrypted messages to the devices of an account and sends push notifications.
 Exit demonstration: `bun run scripts/demo-s3.ts`
-Expected result: `push notification sent for topic alerts` and `push_sent_total{platform="apns"} 1`
+Expected result: `push notification sent for topic alerts`, `web push notification sent for topic alerts`, `push_sent_total{platform="apns"} 1` and `push_sent_total{platform="webpush"} 1`
 
 1. Run `bun install` in the repository.
 2. Run `bun run check` and make sure that every test passes.
@@ -35,7 +36,7 @@ Expected result: `push notification sent for topic alerts` and `push_sent_total{
 ### M1-S1 Foundation and sessions
 
 - Goal: A gateway process starts from its environment, answers its HTTP paths and accepts authenticated WebSocket sessions.
-- Requirements: OPS 1-6, 9-10; SEC 1-8, 10-11, 13-16, 18-19, 21-23; CON 1-26, 28-37; PSH 1-6; ENC 1-2
+- Requirements: OPS 1-6, 9-10; SEC 1-8, 10-11, 13-16, 18-19, 21-23; CON 1-26, 28-37; PSH 1-6, 40; ENC 1-2
 - Specifications: docs/specs/connection/connection.md, docs/specs/security/security-controls.md, docs/specs/operations/service-operations.md, docs/specs/push/push-notifications.md, docs/specs/encryption/end-to-end-encryption.md
 - Depends on: none
 - Deliveries:
@@ -62,14 +63,38 @@ Expected result: `push notification sent for topic alerts` and `push_sent_total{
 ### M1-S3 History and push notifications
 
 - Goal: A topic with history keeps its messages for the devices that register later, and the gateway sends push notifications.
-- Requirements: ENC 16-25; PSH 10-22, 24-27; OPS 7-8; SEC 9, 17
+- Requirements: ENC 16-25; PSH 10-22, 24-39, 41-44; OPS 7-8; SEC 9, 17
 - Specifications: docs/specs/encryption/end-to-end-encryption.md, docs/specs/push/push-notifications.md, docs/specs/operations/service-operations.md, docs/specs/security/security-controls.md
 - Depends on: M1-S2
 - Deliveries:
   - A device that registers later reads the history of a topic and receives a wrapped key from another device
-  - The gateway sends a push notification through the adapter of the platform of the device
+  - The gateway sends a push notification through the adapter of the platform of the device, with the `web-push` package for Web Push
   - A failed push notification is tried again, and an invalid device token is removed
   - The metrics path answers, the audit events are complete, and the demonstration script shows a push notification
+- Carried: None.
+
+## M2 web app
+
+Directory: docs/build/m2-web-app/
+Goal: A person adds the web app to the Home Screen of an iPhone, grants the notification permission there and receives a push notification.
+Exit demonstration: `bun run scripts/demo-m2.ts`
+Expected result: `web push notification sent for topic alerts` and `notification shown with title New message`
+
+1. Run `bun install` in the repository.
+2. Run `bun run check` and make sure that every test passes.
+3. Run `bun run scripts/demo-m2.ts` and watch the lines of the result.
+
+### M2-S1 The web app and its notifications
+
+- Goal: The gateway serves the files of the web app, the page registers the device for Web Push and the service worker shows the notification.
+- Requirements: WEB 1-27
+- Specifications: docs/specs/web-app/web-app.md
+- Depends on: M1-S3
+- Deliveries:
+  - The gateway serves the page, the manifest, the service worker, the icons and the VAPID public key
+  - The page shows the install steps and its state, and it asks for the permission from a tap
+  - The page subscribes, registers the device with its key pair and shows the answer of the gateway
+  - The service worker shows a notification for every push, and the script shows a notification from a publish request
 - Carried: None.
 
 ## Deferred
@@ -88,3 +113,12 @@ Expected result: `push notification sent for topic alerts` and `push_sent_total{
 | --- | --- | --- |
 | CON-19 | M1-S1 | A person sends a frame above 1 MiB and checks that the runtime closes the session with code 1009. |
 | PSH-21 | M1-S3 | A person sends a Web Push notification to a real browser subscription and checks that it appears. |
+| WEB-7 | M2-S1 | A person opens the web app from the Home Screen of an iPhone with iOS 16.4 or later and checks that the page shows the control `Enable notifications` and no install message. |
+| WEB-8 | M2-S1 | A person opens the page in a Safari tab on an iPhone with iOS 16.4 or later and checks that it shows the steps for the Home Screen and no control. |
+| WEB-8 | M2-S1 | A person opens the page in a Safari tab on an iPad with iPadOS 16.4 or later and checks that it shows the steps for the Home Screen and no control. |
+| WEB-12 | M2-S1 | A person opens the web app from the Home Screen, checks that iOS shows no permission request, taps `Enable notifications` and checks that iOS asks for the permission. |
+| WEB-13 | M2-S1 | A person taps `Enable notifications` on an iPhone, denies the permission and checks that the page shows `Notifications are off. Turn them on in Settings.` and no control. |
+| WEB-14 | M2-S1 | A person grants the permission on an iPhone, closes the web app and opens it again, and checks that the gateway receives a second device registration. |
+| WEB-19 | M2-S1 | A person with an iPhone on iOS 16.4 grants the permission and checks that the gateway receives a registration whose `public_key` has 32 bytes. |
+| WEB-24 | M2-S1 | A person sends three push notifications to the web app on an iPhone and checks that the iPhone shows three notifications and keeps the permission. |
+| WEB-27 | M2-S1 | A person taps a notification on an iPhone and checks that the web app opens or comes to the front. |
