@@ -3,7 +3,7 @@
 This file gives the technical names that the specifications use.
 Each name has one definition.
 
-Section 3 of each specification has the names that the specification uses, with the same definitions.
+Section 3 of each specification has the names of its subject, with the same definitions.
 If a specification needs a new technical name, add the name here first.
 Then copy the name and its definition into section 3 of the specification, without a change.
 
@@ -31,6 +31,7 @@ The third column gives the title of each specification that has the term in its 
 | device token | A device token is the identifier that a push provider assigns to one device. | Push notifications, Security controls |
 | display text | A display text is the short clear text that a sender can give for a message so that a push notification shows it. | Messaging, Push notifications, Security controls |
 | epoch | An epoch is the version of the keys of a group between two commits. | Messaging, End-to-end encryption |
+| event number | An event number is the number that orders the group events of one group. | Messaging, End-to-end encryption |
 | frame | A frame is one unit of data that a session carries in one direction. | Connection, Messaging |
 | gateway | The gateway is the server process that accepts sessions and HTTP requests. | Connection, Messaging, End-to-end encryption, Push notifications, Security controls, Service operations, Web app |
 | grant | A grant is the permission that lets a sender send messages to an account. | Messaging, Security controls |
@@ -53,7 +54,7 @@ The third column gives the title of each specification that has the term in its 
 | provider | A provider is the push service of a platform that delivers push notifications to devices. | Push notifications, Service operations |
 | publish policy | The publish policy is the configured rules that tell which service may publish to which account and topic. | Messaging, End-to-end encryption, Security controls |
 | publisher | A publisher is anything that sends a notification on a channel that it has permission to publish to. | Connection, Messaging, End-to-end encryption, Push notifications, Security controls |
-| push notification | A push notification is the notice that a provider shows on a device that has no active session. | Messaging, Push notifications, Web app |
+| push notification | A push notification is the notice that a provider shows on a device. | Messaging, Push notifications, Web app |
 | push payload | A push payload is the data that the gateway sends to a provider for one push notification. | Push notifications, Security controls, Web app |
 | queue | The queue is the store of pending events, with one list for each member. | Messaging, Push notifications, Service operations |
 | ratchet tree | A ratchet tree is the public key structure that holds the keys of the members of a group. | End-to-end encryption |
@@ -66,7 +67,7 @@ The third column gives the title of each specification that has the term in its 
 | service | A service is a server-side sender that publishes notifications to accounts under the publish policy. | Connection, Messaging, End-to-end encryption, Push notifications, Security controls |
 | service group | A service group is the group of the client devices of one account and one service. | Messaging, End-to-end encryption |
 | service worker | A service worker is the background script of a web app that receives push messages and shows notifications. | Web app |
-| session | A session is the WebSocket connection of one member, from authentication to its close. | Connection, Messaging, Push notifications, Security controls, Service operations |
+| session | A session is the WebSocket connection of one member, from its upgrade to its close. | Connection, Messaging, Push notifications, Security controls, Service operations |
 | sign-in session | A sign-in session is the server-side record that links a browser cookie to the connection token of an account. | Security controls, Web app |
 | signature key | A signature key is the Ed25519 key pair that a member uses to sign its key packages, its commits, its messages and its proofs of possession. | Connection, End-to-end encryption, Security controls |
 | token issuer | The token issuer is the OpenID Connect provider that signs the connection tokens. | Connection, Web app |
@@ -82,7 +83,7 @@ The third column gives the title of each specification that has the term in its 
 
 - The states of a pending event are `queued`, `delivered` and `expired`. Table 3 of Messaging gives the definitions.
 - The states of a session are `waiting`, `open` and `closed`. Section 4.2 of Connection gives the definitions.
-- The states of a key package are `available`, `taken` and `used`. Table 1 of End-to-end encryption gives the definitions.
+- The states of a key package are `available`, `taken` and `used`. Table 2 of End-to-end encryption gives the definitions.
 - The states of a grant are `granted`, `replied` and `revoked`. Table 2 of Messaging gives the definitions.
 - The results of a push notification are `sent`, `rejected` and `unknown`. Table 1 of Push notifications gives the definitions.
 - The states of the page of the web app are `install`, `unsupported`, `signin`, `denied`, `ready`, `on` and `failed`. Table 2 of Web app gives the definitions.
@@ -96,7 +97,7 @@ Use each word only as this table tells.
 | Word | Decision | Use |
 | --- | --- | --- |
 | `send` | Technical verb | A sender sends a message to a recipient. The gateway sends a group event to a session or a push notification to a provider. |
-| `deliver` | Technical verb | A provider delivers a push notification to a device. The gateway never delivers to a device. |
+| `deliver` | Technical verb | A provider delivers a push notification to a device. The gateway never delivers a push notification to a device. The delivery of a group event on a session is the work of the gateway. |
 | `store` | Technical verb | The gateway stores a message in the queue or a device in the device list. A client stores a message on its device. |
 | `encrypt` | Technical verb | A client encrypts the content of a message. The gateway never encrypts or decrypts the content of a message. |
 | `add` | Technical verb | A member adds another member to a group with a commit. |

@@ -23,7 +23,7 @@ This specification does not include:
 
 - the checks and the storage of a device registration. Push notifications has them: PSH-1 to PSH-9.
 - the push payload and the sending of a push notification. Push notifications has them: PSH-10 to PSH-49.
-- the check of the connection token. Connection has it: CON-6 to CON-12.
+- the check of the connection token. Connection has it: CON-9 to CON-12, CON-31 to CON-34 and CON-41 to CON-54.
 - the format, the queue and the delivery of messages. Messaging has them: MSG-1 to MSG-63.
 - a session, a message list and the reading of messages. No specification includes them.
 
@@ -38,7 +38,7 @@ This specification does not include:
 | notification permission | The notification permission is the permission of a web app to show notifications on a device. |
 | notifier | A notifier is a device that receives push notifications and holds no key. |
 | origin | An origin is the scheme, host and port that a client sends in the `Origin` header of a request. |
-| push notification | A push notification is the notice that a provider shows on a device that has no active session. |
+| push notification | A push notification is the notice that a provider shows on a device. |
 | push payload | A push payload is the data that the gateway sends to a provider for one push notification. |
 | service worker | A service worker is the background script of a web app that receives push messages and shows notifications. |
 | sign-in session | A sign-in session is the server-side record that links a browser cookie to the connection token of an account. |
@@ -107,6 +107,8 @@ The page treats the web app as installed if `navigator.standalone` is true or th
 
 The page is in one of the states of table 2.
 The page uses the first row of table 2 whose condition is true.
+The gateway tells the page whether it has a sign-in session when it serves the page at `/`.
+The page cannot read the cookie, because the cookie is `HttpOnly`.
 A browser has the Push API if `Notification` is defined, `navigator.serviceWorker` exists and `PushManager` exists in `window`.
 
 Table 2: The states of the page
@@ -124,6 +126,7 @@ Table 2: The states of the page
 ### 4.5 The permission, the subscription and the registration
 
 The page shows the control `Sign in` in the state `signin`.
+A tap on the control `Sign in` sends the person to `/auth/login`.
 The page shows the control `Enable notifications` in the states `ready` and `failed`.
 A tap on `Enable notifications` makes the page ask for the notification permission.
 If the browser grants the permission, the page subscribes to push and registers the device.
@@ -178,6 +181,7 @@ Thus the service worker shows a notification for every `push` event, also for a 
 - **WEB-39** The page must not store a connection token in the browser.
 - **WEB-40** The gateway must send a proof of possession with the token request of the sign-in.
 - **WEB-41** The gateway must create no sign-in session for a connection token without a `cnf.jkt` claim.
+- **WEB-42** The gateway must tell the page at `/` whether the request has a valid sign-in session.
 
 ### The states of the page
 
@@ -239,6 +243,7 @@ A procedure that subscribes or sends a push notification also needs network acce
 | WEB-39 | Sign in and read the local storage and the session storage of the page. Make sure that neither storage holds a connection token. |
 | WEB-40 | Sign in through `/auth/login` with a test issuer. Read the request log of the test issuer. Make sure that the token request has a `DPoP` header with a valid proof of possession. |
 | WEB-41 | Sign in with a test issuer that returns a connection token without a `cnf` claim. Make sure that the gateway answers with status 401 and sets no cookie. |
+| WEB-42 | Send a `GET` request to `/` without a cookie. Make sure that the answer tells the page that it has no sign-in session. Sign in through `/auth/login` with a test issuer and send a `GET` request to `/` with the cookie `__Host-session`. Make sure that the answer tells the page that it has a sign-in session. |
 | WEB-7 | On an iPhone with iOS 16.4 or later, sign in and open the web app from the Home Screen. Make sure that the page shows the control `Enable notifications` and no install message. |
 | WEB-8 | On an iPhone with iOS 16.4 or later, open the page in a Safari tab. Make sure that the page shows `Add this website to your Home Screen, then open it from there.` and no control. Repeat on an iPad with iPadOS 16.4 or later. Make sure that the page shows the same message. |
 | WEB-9 | Open the page in a desktop browser without the Push API. Make sure that the page shows `This browser cannot receive push notifications.` and no control. |

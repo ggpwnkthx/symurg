@@ -22,7 +22,7 @@ This specification includes:
 This specification does not include:
 
 - the moment at which the gateway sends a push notification. Messaging has it: MSG-27 to MSG-28.
-- the handshake and the frames of a session. Connection has them: CON-1 to CON-52.
+- the handshake and the frames of a session. Connection has them: CON-1 to CON-54.
 - the key packages and the groups of a device. End-to-end encryption has them: ENC-26 to ENC-90.
 - the credentials of the providers and the rules for logs. Security controls has them: SEC-1 to SEC-36.
 - the display of a push notification in the web app. Web app has it: WEB-24 to WEB-27.
@@ -52,14 +52,14 @@ This specification does not include:
 | platform | A platform is the push service family of a device, for example APNs, FCM or Web Push. |
 | provider | A provider is the push service of a platform that delivers push notifications to devices. |
 | publisher | A publisher is anything that sends a notification on a channel that it has permission to publish to. |
-| push notification | A push notification is the notice that a provider shows on a device that has no active session. |
+| push notification | A push notification is the notice that a provider shows on a device. |
 | push payload | A push payload is the data that the gateway sends to a provider for one push notification. |
 | queue | The queue is the store of pending events, with one list for each member. |
 | recipient | A recipient is the account or the service that a message is sent to. |
 | sender | The sender of a message is the member that sent it. |
 | sequence number | A sequence number is the number that orders the messages of one group and topic. |
 | service | A service is a server-side sender that publishes notifications to accounts under the publish policy. |
-| session | A session is the WebSocket connection of one member, from authentication to its close. |
+| session | A session is the WebSocket connection of one member, from its upgrade to its close. |
 | topic | A topic is the name that separates the messages of a group into streams. |
 | VAPID | VAPID is the standard that identifies the sender of a Web Push notification with a key pair. |
 | web push subscription | A web push subscription is the endpoint URL and the keys that a browser gives for push notifications. |
@@ -90,6 +90,10 @@ The gateway answers with status 201 for a new device and with status 200 for a k
 The answer carries the kind of the device, `client` or `notifier`.
 A client removes a device with an HTTP `DELETE` request to the path `/v1/devices/{device_id}`.
 
+The page of the web app sends the same registration to the path `/v1/webapp/registration` with the cookie of its sign-in session instead of a connection token.
+WEB-18 of Web app gives that path.
+The gateway applies the same checks and the same storage of the token to both paths.
+
 ### 4.2 The device token
 
 A device token belongs to one application on one device.
@@ -101,6 +105,7 @@ Thus a push notification never goes to a device of another account.
 
 The gateway sends every push notification through the adapter of the platform of the device.
 The first release has adapters for APNs, FCM and Web Push.
+The platform `none` has no adapter, and a device of that platform receives no push notification.
 The configuration gives the credentials of each provider.
 For Web Push the credentials are the VAPID subject, the VAPID public key and the VAPID private key.
 The subject is valid if it is an `https` or `mailto` URL with a host other than `localhost`.
@@ -109,7 +114,7 @@ The private key is valid if it is base64url without `=` padding and decodes to 3
 The gateway checks the three settings at start, because the package refuses an invalid setting at every send.
 The Web Push adapter sends every push notification with the `web-push` package.
 The package encrypts the payload with the keys of the subscription and signs the request with the VAPID private key.
-A platform without a configured adapter is not permitted at registration.
+A platform other than `none` without a configured adapter is not permitted at registration.
 
 ### 4.4 The push payload
 
@@ -152,7 +157,8 @@ After the fifth attempt the gateway stops and records the failure.
 
 A device without a session can have many pending messages.
 The gateway sends one push notification for the newest pending message of each topic.
-It sends the topic as the collapse identifier if the provider supports one and the topic fits it.
+The requests of several messages of one device and topic collapse into one push notification for the newest pending message.
+The gateway sends the topic as the collapse identifier if the provider supports one and the topic fits it.
 A topic matches the pattern `[a-z0-9][a-z0-9._-]{0,63}`, and a provider can accept a shorter pattern.
 Web Push accepts at most 32 characters from `[A-Za-z0-9_-]` as the `Topic` header.
 If the topic does not fit, the gateway sends no `Topic` header, and the provider does not collapse the push notification.
@@ -218,8 +224,8 @@ A request that the package refuses to send gives no answer, and a network error 
 
 ### Device registration
 
-- **PSH-1** The gateway must accept a device registration only at the path `/v1/devices` with the method `POST`.
-- **PSH-2** The gateway must answer a device registration without a valid connection token with status 401.
+- **PSH-1** The gateway must accept a device registration with a connection token only at the path `/v1/devices` with the method `POST`.
+- **PSH-2** The gateway must answer a registration at the path `/v1/devices` without a valid connection token with status 401.
 - **PSH-3** The gateway must answer a device registration with status 400 if the device identifier, the platform or the token is invalid.
 - **PSH-4** The gateway must answer a new device registration with status 201 and a known device registration with status 200.
 - **PSH-5** If a client registers a known device identifier again, the gateway must replace the token of the device.
@@ -230,11 +236,11 @@ A request that the package refuses to send gives no answer, and a network error 
 - **PSH-45** The gateway must answer a new device registration without key packages with status 201 and the kind `notifier`.
 - **PSH-46** The gateway must answer a new device registration with key packages with status 201 and the kind `client`.
 - **PSH-47** The gateway must accept a device registration with the platform `none` and no token.
-- **PSH-48** The gateway must answer a device registration with status 400 if the platform has no configured adapter.
+- **PSH-48** The gateway must answer a device registration with status 400 if its platform is not `none` and has no configured adapter.
 
 ### Sending a push notification
 
-- **PSH-10** The gateway must send every push notification through the adapter of the platform of the device.
+- **PSH-10** The gateway must send a push notification only through the adapter of the platform of the device.
 - **PSH-11** The push payload must contain the message identifier, the topic, the sequence number and a display text.
 - **PSH-12** The push payload must not contain the application message or the content of the message.
 - **PSH-13** The gateway must send one push notification for the newest pending message of each device and topic.
@@ -296,7 +302,7 @@ In a procedure, a web push subscription is a token with the `endpoint` of the pr
 | Requirement | Procedure |
 | --- | --- |
 | PSH-1 | Send a `GET` request to `/v1/devices`. Make sure that the gateway answers with status 405. |
-| PSH-2 | Send a device registration without an `Authorization` header. Make sure that the gateway answers with status 401. |
+| PSH-2 | Send a registration to `/v1/devices` without an `Authorization` header. Make sure that the gateway answers with status 401. |
 | PSH-3 | Send a device registration with the platform `sms`. Make sure that the gateway answers with status 400. |
 | PSH-4 | Register device `d1` for account `a1`. Register device `d1` for account `a1` again with another token. Make sure that the first answer has status 201 and the second answer has status 200. |
 | PSH-5 | Register device `d1` for account `a1` with token `t1`. Register device `d1` again with token `t2`. Publish a message to account `a1`. Make sure that the provider receives the token `t2`. |
