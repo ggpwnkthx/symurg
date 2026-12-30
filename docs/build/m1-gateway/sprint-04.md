@@ -114,11 +114,11 @@ Expected: `6 pass`, `0 fail`; exit code 0
 
 | Test name | File | Asserts |
 | --- | --- | --- |
-| `MSG-31 MSG-63: an operator sets the lifetime and an unknown key gets 400` | `tests/topics.test.ts` | A signed `PUT` request to `/v1/accounts/a1/topics/alerts` with the body `{"ttl_seconds":86400}` gets status 204, and the same request with the key `history` gets status 400. |
+| `MSG-31 MSG-63: an operator sets the lifetime and an unknown key gets 400` | `tests/topics.test.ts` | A signed `PUT` request to `/v1/accounts/a1/topics/alerts` with the body `{"ttl_seconds":3600}` gets status 204, and the same request with the key `history` gets status 400. |
 | `MSG-32: a PUT without an operator credential gets 401` | same | A `PUT` request with a connection token of `a1`, and a `PUT` request without a header, get status 401. |
-| `MSG-33: a lifetime above 30 days gets 400` | same | A signed `PUT` request with `ttl_seconds` 2592001 gets status 400. |
-| `MSG-34: a topic without settings has 7 days` | same | For a topic without settings, `GET /v1/accounts/a1/topics/alerts` gives `{"ttl_seconds":604800}`. |
-| `MSG-37: a GET gives the settings of the topic` | same | After a signed `PUT` with the body `{"ttl_seconds":86400}`, the `GET` gives `{"ttl_seconds":86400}`. |
+| `MSG-33: a lifetime above 7 days gets 400` | same | A signed `PUT` request with `ttl_seconds` 604801 gets status 400. |
+| `MSG-34: a topic without settings has 24 hours` | same | For a topic without settings, `GET /v1/accounts/a1/topics/alerts` gives `{"ttl_seconds":86400}`. |
+| `MSG-37: a GET gives the settings of the topic` | same | After a signed `PUT` with the body `{"ttl_seconds":3600}`, the `GET` gives `{"ttl_seconds":3600}`. |
 | `MSG-44: a GET without a connection token gets 401` | same | A `GET` request without an `Authorization` header gets status 401. |
 
 **Acceptance**
@@ -400,7 +400,7 @@ Expected: `5 pass`, `0 fail`; exit code 0
   - `acceptMessage` in `src/messaging/publish.ts`: `acceptMessage(sender: MemberRef, input: PublishInput, deps: PublishDeps, extras: PublishExtras): Promise<Outcome<AcceptedMessage>>` (M1-S4-T06)
   - `publishStatus` in `src/messaging/publish.ts`: `publishStatus(reason: string): number` (M1-S4-T06)
 
-**Goal.** A sender that repeats a message after a network error gets the first message again. The same key with another message is a conflict, and a key is kept for 24 hours.
+**Goal.** A sender that repeats a message after a network error gets the first message again. The same key with another message is a conflict, and a key is kept for 1 hour.
 
 **Steps**
 1. Create `src/messaging/idempotency.ts` with `IdempotencyRecord`, `IdempotencyKeys` and `createIdempotencyKeys`. The records are in the collection `idempotency` with the key of the sender and the idempotency key, and the sender key is the account or the publisher of the sender.
@@ -415,7 +415,7 @@ Expected: `5 pass`, `0 fail`; exit code 0
 | --- | --- | --- |
 | `MSG-11: the same key with the same message gives the first identifier` | `tests/idempotency.test.ts` | Two publish requests with the same idempotency key and the same message give the same `message_id` and the same `sequence`, and the group has one pending event for each member. |
 | `MSG-12: the same key with another message gets 409` | same | A second request with the same idempotency key and another message gets status 409. |
-| `MSG-13: a key is kept for 24 hours` | same | With a manual clock, a repeat after 23 hours gives the first identifier, and after 25 hours the key is gone and the message is accepted again with a new identifier. |
+| `MSG-13: a key is kept for 1 hour` | same | With a manual clock, a repeat after 59 minutes gives the first identifier, and after 61 minutes the key is gone and the message is accepted again with a new identifier. |
 
 **Acceptance**
 

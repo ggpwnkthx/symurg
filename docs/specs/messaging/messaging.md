@@ -142,7 +142,7 @@ An operator sets them with an HTTP `PUT` request to the path `/v1/accounts/{acco
 The request carries the operator credential in the `Authorization` header.
 The body is a JSON object with the key `ttl_seconds`.
 The account reads the settings of its topics with an HTTP `GET` request to the same path and its connection token.
-The default lifetime is 7 days.
+The default lifetime is 24 hours.
 The lifetime of a message is the lifetime of its topic, or the shorter time to live that the sender gives.
 The settings of the recipient account apply to each message.
 
@@ -192,7 +192,7 @@ Refer to PSH-10 to PSH-18 of Push notifications for the sending of the push noti
 
 A sender can repeat a message after a network error.
 The idempotency key makes the repeated message give the same message.
-The gateway keeps each idempotency key of a sender for 24 hours.
+The gateway keeps each idempotency key of a sender for 1 hour.
 An idempotency key is a string of 1 to 128 printable characters.
 
 ### 4.12 The answers to a member
@@ -261,14 +261,14 @@ The number MSG-6 is out of use.
 
 - **MSG-11** If a sender repeats an idempotency key with the same application message, the gateway must return the first message identifier.
 - **MSG-12** If a sender repeats an idempotency key with another application message, the gateway must answer with status 409.
-- **MSG-13** The gateway must keep each idempotency key for 24 hours.
+- **MSG-13** The gateway must keep each idempotency key for 1 hour.
 
 ### Topic settings
 
 - **MSG-31** The gateway must accept topic settings at the path `/v1/accounts/{account}/topics/{topic}` with the methods `PUT` and `GET`.
 - **MSG-32** The gateway must answer a `PUT` request for topic settings without a valid operator credential with status 401.
-- **MSG-33** The gateway must answer a topic settings request with status 400 if the lifetime exceeds 30 days.
-- **MSG-34** For a topic without settings, the gateway must use a lifetime of 7 days.
+- **MSG-33** The gateway must answer a topic settings request with status 400 if the lifetime exceeds 7 days.
+- **MSG-34** For a topic without settings, the gateway must use a lifetime of 24 hours.
 - **MSG-35** The lifetime of a message must be the lifetime of its topic if the sender gives no time to live.
 - **MSG-36** The lifetime of a message must be the time to live of the sender if that time is shorter.
 - **MSG-37** The gateway must answer a `GET` request for topic settings with the settings of the topic.
@@ -348,11 +348,11 @@ Refer to ENC-74 to ENC-77 of End-to-end encryption for the checks of an applicat
 | MSG-60 | Send a `create_group` frame for the conversation group of `a1` and `a2` from the session of `d1` of `a1`, where `a2` has no grant for `a1`. Make sure that the gateway answers with an `error` frame with the code `forbidden`. |
 | MSG-11 | Send a publish request with idempotency key `k1`. Send the same request again. Make sure that the second answer has status 202 and the same `id`. |
 | MSG-12 | Send a publish request with idempotency key `k1`. Send a publish request with idempotency key `k1` and another application message. Make sure that the second answer has status 409. |
-| MSG-13 | Send a publish request with idempotency key `k1`. Advance the clock by 24 hours. Send the same request again. Make sure that the second answer has a new `id`. |
+| MSG-13 | Send a publish request with idempotency key `k1`. Advance the clock by 1 hour. Send the same request again. Make sure that the second answer has a new `id`. |
 | MSG-31 | Send a `POST` request to `/v1/accounts/a1/topics/alerts`. Make sure that the gateway answers with status 405. |
 | MSG-32 | Send a `PUT` request to `/v1/accounts/a1/topics/alerts` without an `Authorization` header. Make sure that the gateway answers with status 401. |
-| MSG-33 | Send a signed `PUT` request to `/v1/accounts/a1/topics/alerts` with `ttl_seconds` 2592001. Make sure that the gateway answers with status 400. |
-| MSG-34 | Publish a message to account `a1` on topic `chat`, which has no settings. Read the pending event in the queue. Make sure that the expiry time is 7 days after the time of the publish request. |
+| MSG-33 | Send a signed `PUT` request to `/v1/accounts/a1/topics/alerts` with `ttl_seconds` 604801. Make sure that the gateway answers with status 400. |
+| MSG-34 | Publish a message to account `a1` on topic `chat`, which has no settings. Read the pending event in the queue. Make sure that the expiry time is 24 hours after the time of the publish request. |
 | MSG-35 | Set the lifetime of topic `alerts` of account `a1` to 1 hour. Publish a message on topic `alerts` without a time to live. Make sure that the message expires after 1 hour. |
 | MSG-36 | Set the lifetime of topic `alerts` of account `a1` to 1 hour. Publish a message on topic `alerts` with a time to live of 60 seconds. Make sure that the message expires after 60 seconds. |
 | MSG-37 | Set the lifetime of topic `alerts` of account `a1` to 3600 seconds. Send a `GET` request for the settings with a token for account `a1`. Make sure that the answer has `ttl_seconds` 3600. |

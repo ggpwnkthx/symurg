@@ -21,7 +21,7 @@ This specification includes:
 
 This specification does not include:
 
-- the check of the connection token and the limits of a session. Connection has them: CON-1 to CON-52.
+- the check of the connection token and the limits of a session. Connection has them: CON-1 to CON-54.
 - the publish policy, the grants and the limits of publishing. Messaging has them: MSG-1 to MSG-63.
 - the device token and the web push subscription. Push notifications has them: PSH-1 to PSH-49.
 - the encryption of the content of a message. End-to-end encryption has it: ENC-1 to ENC-90.
@@ -65,6 +65,7 @@ A feature that needs a decision of the project owner stays off until the configu
 The gateway rejects every connection token until a token issuer is configured.
 The gateway rejects every publish request of a service until the publish policy has a rule.
 An empty origin allowlist permits no origin.
+The gateway accepts no connection token that is not bound to the key of its member with the `cnf.jkt` claim.
 The gateway accepts no key package without a connection token that is bound to the signature key of its leaf.
 Thus a gateway with an empty configuration accepts no session and no message.
 
