@@ -89,8 +89,8 @@ The first release has adapters for APNs, FCM and Web Push.
 The configuration gives the credentials of each provider.
 For Web Push the credentials are the VAPID subject, the VAPID public key and the VAPID private key.
 The subject is valid if it is an `https` or `mailto` URL with a host other than `localhost`.
-The public key is valid if it decodes to 65 bytes.
-The private key is valid if it decodes to 32 bytes.
+The public key is valid if it is base64url without `=` padding and decodes to 65 bytes.
+The private key is valid if it is base64url without `=` padding and decodes to 32 bytes.
 The gateway checks the three settings at start, because the package refuses an invalid setting at every send.
 The Web Push adapter sends every push notification with the `web-push` package.
 The package encrypts the payload with the keys of the subscription and signs the request with the VAPID private key.
@@ -310,7 +310,7 @@ In a procedure, a web push subscription is a token with the `endpoint` of the pr
 | PSH-37 | Publish a message with a time to live of 60 seconds to a web push device. Make sure that the header `TTL` of the request to the test push service is `60` or `59`. |
 | PSH-38 | Publish a message to a web push device. Make sure that the request to the test push service has the header `Urgency` with the value `high`. |
 | PSH-39 | Configure the test push service to accept the connection and send no answer. Publish a message to a web push device. Make sure that the gateway ends the request after 10 seconds and records the result `unknown`. |
-| PSH-40 | Start the gateway with the VAPID subject `https://localhost`. Make sure that the gateway stops and the output names the setting. Start the gateway with a VAPID public key of 64 bytes. Make sure that the gateway stops and the output names the setting. Start the gateway with a VAPID private key of 31 bytes. Make sure that the gateway stops and the output names the setting. |
+| PSH-40 | Start the gateway with the VAPID subject `https://localhost`. Make sure that the gateway stops and the output names the setting. Start the gateway with a VAPID public key of 64 bytes. Make sure that the gateway stops and the output names the setting. Start the gateway with a VAPID public key of 65 bytes that ends with `=`. Make sure that the gateway stops and the output names the setting. Start the gateway with a VAPID private key of 31 bytes. Make sure that the gateway stops and the output names the setting. |
 | PSH-41 | Publish a message on the topic `team.alerts` to a web push device. Make sure that the request to the test push service has no `Topic` header. |
 | PSH-42 | Publish a message on the topic `team.alerts` and a message on the topic `team-alerts` to one web push device. Make sure that the first request has no `Topic` header and the second request has the header `team-alerts`. |
 | PSH-44 | Configure the test push service to answer with status 429 and the header `Retry-After: 20`. Publish a message to a web push device. Make sure that the gateway sends the request again after 20 seconds. |
