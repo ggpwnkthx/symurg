@@ -111,6 +111,7 @@ Directory: docs/build/m2-web-app/
 Goal: A person signs in to the web app, adds it to the Home Screen of an iPhone and receives a push notification.
 Exit demonstration: `bun run scripts/demo-m2.ts`
 Expected result: `web push notification sent for topic alerts` and `notification shown with title New message`
+The demonstration runs the page and the service worker in a test browser, and the checks on an iPhone are in the section Checks by a person.
 
 1. Run `bun install` in the repository.
 2. Run `bun run check` and make sure that every test passes.
