@@ -1,17 +1,18 @@
-# M1-S2 Devices and messaging
+# M1-S2 Sessions and devices
 
 Milestone: M1 gateway
 Sprint: M1-S2
 Depends on: M1-S1
-Requirements: PSH 7-9, 23; ENC 3-15; MSG 1-5, 7-44; CON 27; SEC 12
-Specifications: docs/specs/messaging/messaging.md, docs/specs/push/push-notifications.md, docs/specs/encryption/end-to-end-encryption.md, docs/specs/connection/connection.md, docs/specs/security/security-controls.md
-Tasks: 11
+Requirements: CON 1-9, 13-26, 28-30, 35-40, 50-52; PSH 1-7, 9, 23, 45-48
+Specifications: docs/specs/connection/connection.md, docs/specs/push/push-notifications.md
+Tasks: 12
 New dependencies: none
 
 ## Goal
 
-A publisher and a client send messages to an account, and the gateway queues each message for every device of that account.
-The devices receive the messages on their sessions, and the envelope of a message stays opaque.
+A client registers a device and opens a session that follows the heartbeat, the limits and the close codes.
+A service opens a session without a device, and a notifier cannot open one.
+A device is removed with its sessions, and a script shows a session from its opening to the idle close.
 
 ## Prerequisites
 
@@ -22,596 +23,556 @@ bun install
 bun run check
 ```
 
-Expected: exit code 0; exit code 0.
+Expected: exit code 0; exit code 0
 
 ## Deliveries
 
-- D1: A device is removed with its pending messages, its token is encrypted at rest, and the key directory answers (M1-S2-T01)
-- D2: A publisher sends a message with a publish request, and the devices receive it on their sessions (M1-S2-T02, M1-S2-T03, M1-S2-T04, M1-S2-T05, M1-S2-T06)
-- D3: A client sends a message with a publish frame and receives a published frame (M1-S2-T08)
-- D4: The gateway rejects a message for its topic settings, its rate limit or its envelope (M1-S2-T02, M1-S2-T09, M1-S2-T10)
-- D5: The demonstration script sends a message from a publisher to a device (M1-S2-T11)
+- D1: A client registers a device, and the gateway keeps its token encrypted (M1-S2-T01, M1-S2-T02)
+- D2: A device opens an authenticated session that receives a heartbeat (M1-S2-T03, M1-S2-T04, M1-S2-T05, M1-S2-T11)
+- D3: A service session is bound to its service, and a notifier is refused (M1-S2-T06)
+- D4: The gateway closes a session for a token that expires, for a revoked account, for a removed device and for each limit (M1-S2-T07, M1-S2-T08, M1-S2-T09, M1-S2-T10)
+- D5: The demonstration script shows a session from its opening to the idle close (M1-S2-T12)
 
 ## Tasks
 
-### M1-S2-T01 Remove devices and serve the key directory
+### M1-S2-T01 Register a device
 
 - Size: medium
-- Depends on: M1-S1-T02, M1-S1-T07, M1-S1-T08
-- Implements: PSH-7, PSH-8, PSH-9, PSH-23, ENC-3, ENC-4, ENC-5, ENC-6
-- Read: docs/specs/push/push-notifications.md section 4.2 "The device token"; docs/specs/encryption/end-to-end-encryption.md section 4.1 "Device public keys"
-- Files: change `src/devices/registry.ts`; change `src/devices/routes.ts`; create `src/devices/crypto.ts`; change `src/app.ts`; create `tests/device-keys.test.ts`
+- Depends on: none
+- Implements: PSH-1, PSH-2, PSH-3, PSH-4, PSH-5, PSH-6, PSH-45, PSH-46
+- Read: docs/specs/push/push-notifications.md section 4.1 "Device registration"; docs/specs/push/push-notifications.md section 4.2 "The device token"
+- Files: create `src/devices/devices.ts`; create `src/devices/routes.ts`; change `src/server.ts`; create `tests/harness.ts`; create `tests/devices.test.ts`
 - Gives:
-  - `DeviceKey` in `src/devices/registry.ts`: `interface DeviceKey { deviceId: string; publicKey: string }`
-  - `DeviceRegistry` in `src/devices/registry.ts`: `interface DeviceRegistry { register(account: string, input: DeviceInput, address: string): Promise<Outcome<"created" | "updated">>; remove(account: string, deviceId: string): boolean; isRegistered(account: string, deviceId: string): boolean; keysOf(account: string): DeviceKey[] }`
-  - `createDeviceRegistry` in `src/devices/registry.ts`: `createDeviceRegistry(store: Store, logger: Logger, platforms: string[], dataKey: CryptoKey): DeviceRegistry`
-  - `importDataKey` in `src/devices/crypto.ts`: `importDataKey(hex: string): Promise<CryptoKey>`
-  - `encryptToken` in `src/devices/crypto.ts`: `encryptToken(key: CryptoKey, token: string): Promise<string>`
-  - `decryptToken` in `src/devices/crypto.ts`: `decryptToken(key: CryptoKey, stored: string): Promise<Outcome<string>>`
-  - `keyRoutes` in `src/devices/routes.ts`: `keyRoutes(registry: DeviceRegistry, verifier: TokenVerifier): Route[]`
-- Uses:
-  - `failure` in `src/result.ts`: `failure(reason: string, message: string): Failure` (M1-S1-T01)
-  - `Route` in `src/http/router.ts`: `interface Route { method: string; path: string; handler: (req: Request, params: Params, address: string) => Promise<Response> }` (M1-S1-T05)
-  - `jsonResponse` in `src/http/respond.ts`: `jsonResponse(status: number, body: unknown, headers?: Record<string, string>): Response` (M1-S1-T05)
-  - `TokenVerifier` in `src/auth/tokens.ts`: `interface TokenVerifier { verify(token: string): Promise<Outcome<Claims>> }` (M1-S1-T06)
-  - `readBearerToken` in `src/auth/routes.ts`: `readBearerToken(req: Request): string | null` (M1-S1-T07)
+  - `Device` in `src/devices/devices.ts`: `interface Device { account: string; deviceId: string; platform: "apns" | "fcm" | "webpush" | "none"; token: string; kind: "client" | "notifier"; registeredAt: number; lastSeenAt: number }`
+  - `RegisterInput` in `src/devices/devices.ts`: `interface RegisterInput { deviceId: string; platform: string; token: unknown; keyPackages: number }`
+  - `RegisterResult` in `src/devices/devices.ts`: `interface RegisterResult { device: Device; created: boolean }`
+  - `DeviceReader` in `src/devices/devices.ts`: `interface DeviceReader { get(account: string, deviceId: string): Promise<Device | undefined>; list(account: string): Promise<Device[]>; byToken(token: string): Promise<Device | undefined> }`
+  - `Devices` in `src/devices/devices.ts`: `interface Devices extends DeviceReader { register(account: string, input: RegisterInput): Promise<Outcome<RegisterResult>>; remove(account: string, deviceId: string): Promise<boolean>; touch(account: string, deviceId: string): Promise<void> }`
+  - `createDevices` in `src/devices/devices.ts`: `createDevices(store: Store, clock: Clock): Devices`
+  - `deviceRoutes` in `src/devices/routes.ts`: `deviceRoutes(devices: Devices, deps: AuthDeps): Route[]`
+  - `Gateway` in `src/server.ts`: `interface Gateway { url: string; port: number; clock: Clock; store: Store; router: Router; metrics: Metrics; health: Health; revocations: Revocations; devices: Devices; auth: AuthDeps; stop(): Promise<void> }`
+  - `TestGateway` in `tests/harness.ts`: `interface TestGateway { url: string; issuer: TestIssuer; gateway: Gateway; token(account: string, key?: TestKey): Promise<string>; proof(token: string, method: string, url: string, key: TestKey): Promise<string>; stop(): Promise<void> }`
+  - `startTestGateway` in `tests/harness.ts`: `startTestGateway(overrides?: Record<string, string>, options?: GatewayOptions): Promise<TestGateway>`
+- Uses: none
 
-**Goal.** A client removes a device with its pending messages. The device token is encrypted at rest, and the key directory gives the public keys.
+**Goal.** A client registers its device with a connection token, and the gateway answers with the kind of the device. A known device keeps its identifier and gets the new token.
 
 **Steps**
-1. Create `src/devices/crypto.ts` with `importDataKey`, `encryptToken` and `decryptToken`. The key is 32 bytes from the hexadecimal setting, and the token is encrypted with AES-256-GCM and a random nonce of 12 bytes. The stored form is the base64url of the nonce and the ciphertext.
-2. `decryptToken` gives the token or `failure("decrypt", "The device token cannot be decrypted.")`. Change `src/devices/registry.ts`: `createDeviceRegistry` takes the data key, and `register` stores the result of `encryptToken`.
-3. `remove(account, deviceId)` deletes the row of the device and gives false when the row does not exist. It deletes the rows of the device from `pending` and writes the audit event `device_removed`.
-4. `keysOf(account)` gives the device identifiers and the public keys of the account, in the order of the identifiers.
-5. Change `src/devices/routes.ts`: add `DELETE /v1/devices/:device_id`. It reads the connection token with `readBearerToken(req)` and verifies it with the verifier, where a token that is null is not valid. It removes the device of the account of the token and answers status 200 with `{"removed":true}` or status 404 with `{"error":"not_found"}`.
-6. Add `keyRoutes` with `GET /v1/accounts/:account/keys`. It reads the connection token with `readBearerToken(req)` and verifies it with the verifier. A token that is null or not valid gets status 401 with `{"error":"unauthorized"}`. Otherwise it answers the list of `keysOf` with the keys `devices`, `device_id` and `public_key`.
-7. The answer of the key directory holds no platform, no device token and no web push subscription.
-8. Change `src/app.ts`: pass the data key from `importDataKey` to `createDeviceRegistry`, and add both routes to the router.
+1. Create `src/devices/devices.ts` with `Device`, `RegisterInput`, `RegisterResult`, `DeviceReader`, `Devices` and `createDevices`. The records are in the collection `devices` with the key `<account>/<deviceId>`.
+2. `register` checks the device identifier against `[A-Za-z0-9_-]{8,64}`, the platform against `apns`, `fcm`, `webpush` and `none`, and the token against the platform. The failures are `failure("device_id", "The device identifier is not valid.")`, `failure("platform", "The platform is not valid.")` and `failure("token", "The device token is not valid.")`.
+3. A registration with a known device identifier replaces the token and gives `created` false. A registration with a new identifier gives `created` true. `byToken` finds the device of a token.
+4. If the token is registered to another account, `register` removes the device from that account first. Thus a push notification never goes to a device of another account.
+5. The kind is `client` when `keyPackages` is above 0 and `notifier` when it is 0. A notifier holds no key, opens no session and belongs to no group.
+6. Create `src/devices/routes.ts` with `deviceRoutes`. The route `POST /v1/devices` authenticates the request, registers the device for the account of the token and answers status 201 for a new device or status 200 for a known device. The body has the keys `device_id` and `kind`.
+7. A request without a valid connection token gets status 401. An invalid identifier, platform or token gets status 400.
+8. Create `tests/harness.ts` with `TestGateway` and `startTestGateway`. It starts a test issuer and a gateway with a temporary data directory, a manual clock and the routes of the devices, and it gives a token and a proof of possession for an account.
 
 **Tests**
 
 | Test name | File | Asserts |
 | --- | --- | --- |
-| `PSH-7: another method is not accepted` | `tests/device-keys.test.ts` | A `POST` request to `/v1/devices/d1` gets status 405. |
-| `PSH-8: a removed device loses its pending messages` | same | With a row for `d1` in `pending`, a `DELETE` request for `d1` with `Authorization: Bearer <token>` leaves no row for `d1` in `pending`. |
-| `PSH-9: the removal of an unknown device gets 404` | same | A `DELETE` request for `d9` with `Authorization: Bearer <token>` gets status 404. |
-| `PSH-23: the stored token is not the device token` | same | After the registration of `d1` with `Authorization: Bearer <token>` and the token `token-marker-1`, the column `token` of `d1` does not contain `token-marker-1`, and `decryptToken` gives `token-marker-1`. |
-| `ENC-3: the key directory lists the keys of the account` | same | With `d1` and `d2` for `a1`, a `GET` request to `/v1/accounts/a1/keys` with `Authorization: Bearer <token>` gives both identifiers and their public keys. |
-| `ENC-4: the key directory needs a token` | same | A `GET` request to `/v1/accounts/a1/keys` without an `Authorization` header gets status 401. |
-| `ENC-5: the key directory has no token and no platform` | same | The answer of `GET /v1/accounts/a1/keys` with `Authorization: Bearer <token>` does not contain `token-marker-1` or `fcm`. |
-| `ENC-6: an account without devices has an empty list` | same | A `GET` request to `/v1/accounts/a3/keys` with `Authorization: Bearer <token>` gets status 200 and the body `{"devices":[]}`. |
+| `PSH-1 PSH-4: a new device is registered with 201` | `tests/devices.test.ts` | A `POST` request to `/v1/devices` with `device_id` `device-0001`, the platform `apns` and a token gets status 201 and the body `{"device_id":"device-0001","kind":"notifier"}`. |
+| `PSH-1: another path or method is refused` | same | A `POST` request to `/v1/device` gets status 404, and a `GET` request to `/v1/devices` gets status 405. |
+| `PSH-2: a registration without a token gets 401` | same | A `POST` request without an `Authorization` header gets status 401. |
+| `PSH-3: an invalid identifier, platform or token gets 400` | same | The device identifier `short`, the platform `sms` and a token of 10 bytes for the platform `apns` each get status 400. |
+| `PSH-4 PSH-5: a known device is registered again with 200 and the new token` | same | A second registration of `device-0001` with another token gets status 200, and the stored device has the second token. |
+| `PSH-6: a token of another account moves to the new account` | same | The token of `device-0001` of the account `a1`, registered by the account `a2` as `device-0002`, is no longer in the devices of `a1`. |
+| `PSH-45: a registration without key packages is a notifier` | same | A registration without the key `key_packages` gets the kind `notifier`. |
+| `PSH-46: a registration with key packages is a client` | same | A registration with `key_packages` of one element gets the kind `client`. |
 
 **Acceptance**
 
 ```sh
-bun test tests/device-keys.test.ts
+bun test tests/devices.test.ts
 bun run check
 ```
 
-Expected: `8 pass`, `0 fail`; exit code 0.
+Expected: `8 pass`, `0 fail`; exit code 0
 
 **Done when**
-- [ ] `src/devices/registry.ts` reads no device token in clear text.
-- [ ] `keyRoutes` knows no device token.
+- [ ] The route of the registration writes the audit event `device_registered`.
+- [ ] `src/devices/devices.ts` knows no route and no session.
 
-### M1-S2-T02 Set the lifetime and the history of a topic
+**Out of scope.** The check of the key packages of a registration. The card M1-S3-T01 has it.
+
+### M1-S2-T02 Check the platform and encrypt the token
 
 - Size: medium
-- Depends on: M1-S1-T04, M1-S1-T05, M1-S1-T06, M1-S1-T07
-- Implements: MSG-31, MSG-32, MSG-33, MSG-34, MSG-35, MSG-36, MSG-37, MSG-44
-- Read: docs/specs/messaging/messaging.md section 4.4 "Topic settings"
-- Files: create `src/messaging/topics.ts`; create `src/messaging/topic-routes.ts`; change `src/app.ts`; create `tests/topics.test.ts`
+- Depends on: M1-S2-T01
+- Implements: PSH-23, PSH-47, PSH-48
+- Read: docs/specs/push/push-notifications.md section 4.3 "The adapters"; docs/specs/security/security-controls.md section 4.2 "Secrets"
+- Files: create `src/devices/crypto.ts`; change `src/devices/devices.ts`; change `src/server.ts`; create `tests/device-token.test.ts`
 - Gives:
-  - `TopicSettings` in `src/messaging/topics.ts`: `interface TopicSettings { ttlSeconds: number; history: boolean }`
-  - `TopicSettingsStore` in `src/messaging/topics.ts`: `interface TopicSettingsStore { set(account: string, topic: string, settings: TopicSettings): void; get(account: string, topic: string): TopicSettings; remove(account: string, topic: string): void }`
-  - `createTopicSettings` in `src/messaging/topics.ts`: `createTopicSettings(store: Store): TopicSettingsStore`
-  - `lifetimeSeconds` in `src/messaging/topics.ts`: `lifetimeSeconds(settings: TopicSettings, requested: number | null): number`
-  - `topicRoutes` in `src/messaging/topic-routes.ts`: `topicRoutes(settings: TopicSettingsStore, verifier: TokenVerifier, config: Config, logger: Logger): Route[]`
-- Uses:
-  - `Store` in `src/store/store.ts`: `interface Store { run(sql: string, params?: unknown[]): void; get<T>(sql: string, params?: unknown[]): T | null; all<T>(sql: string, params?: unknown[]): T[]; close(): void }` (M1-S1-T04)
-  - `Route` in `src/http/router.ts`: `interface Route { method: string; path: string; handler: (req: Request, params: Params, address: string) => Promise<Response> }` (M1-S1-T05)
-  - `jsonResponse` in `src/http/respond.ts`: `jsonResponse(status: number, body: unknown, headers?: Record<string, string>): Response` (M1-S1-T05)
-  - `readJsonBody` in `src/http/respond.ts`: `readJsonBody(req: Request, limitBytes: number): Promise<Outcome<unknown>>` (M1-S1-T05)
-  - `TokenVerifier` in `src/auth/tokens.ts`: `interface TokenVerifier { verify(token: string): Promise<Outcome<Claims>> }` (M1-S1-T06)
-  - `checkCredential` in `src/auth/credentials.ts`: `checkCredential(value: string, hashes: string[]): boolean` (M1-S1-T07)
-  - `readBearerToken` in `src/auth/routes.ts`: `readBearerToken(req: Request): string | null` (M1-S1-T07)
+  - `TokenSeal` in `src/devices/crypto.ts`: `interface TokenSeal { seal(plain: string): string; open(sealed: string): string }`
+  - `createTokenSeal` in `src/devices/crypto.ts`: `createTokenSeal(key: Uint8Array, random: (bytes: number) => Uint8Array): TokenSeal`
+  - `createDevices` in `src/devices/devices.ts`: `createDevices(store: Store, seal: TokenSeal, clock: Clock): Devices`
+- Uses: none
 
-**Goal.** An operator sets the lifetime and the history flag of each topic, and the settings decide how long a message lives.
+**Goal.** The data directory holds no device token in clear text. A platform without a configured adapter is refused, and the platform `none` needs no token.
 
 **Steps**
-1. Create `src/messaging/topics.ts` with `TopicSettings`, `TopicSettingsStore`, `createTopicSettings` and `lifetimeSeconds`. `get` gives the row of `topic_settings` or the defaults `ttlSeconds` 604800 and `history` false.
-2. `set` writes the row with `insert or replace`, and `remove` deletes it. `lifetimeSeconds` gives `requested` when it is a number below `settings.ttlSeconds`, and otherwise `settings.ttlSeconds`.
-3. Create `src/messaging/topic-routes.ts` with `topicRoutes`. The routes are `PUT /v1/accounts/:account/topics/:topic` and `GET /v1/accounts/:account/topics/:topic`.
-4. `PUT` needs an operator credential: the header `Authorization: Bearer <value>` must pass `checkCredential` against `config.operatorCredentials`. Otherwise the answer is status 401 with `{"error":"unauthorized"}`.
-5. `PUT` reads the body with `readJsonBody(req, 131072)`. `ttl_seconds` must be an integer from 1 to 2592000 and `history` must be a boolean. Otherwise the answer is status 400 with `{"error":"bad_request"}`.
-6. A valid `PUT` stores the settings, writes the audit event `topic_settings_changed` and answers status 200 with the keys `account`, `topic`, `ttl_seconds` and `history`.
-7. `GET` reads the header value with `readBearerToken(req)`. It needs a connection token for the account of the path that the verifier accepts, or an operator credential that passes `checkCredential`. Without a valid credential the answer is status 401. Otherwise the answer is status 200 with the settings of `get`.
-8. Add the routes to the router in `src/app.ts`.
+1. Create `src/devices/crypto.ts` with `TokenSeal` and `createTokenSeal`. `seal` encrypts the text with AES-256-GCM and a new random nonce of 12 bytes, and gives the base64url of the nonce, the authentication tag and the ciphertext. `open` reverses it.
+2. Change `src/devices/devices.ts`: `createDevices` takes the seal, stores the sealed token in the record, and opens the token for `byToken` and for the device that a route returns. `touch` sets `lastSeenAt` to the clock.
+3. The platform `none` is permitted without a token, and a device with the platform `none` has an empty token. A token for the platform `none` gives `failure("token", "The device token is not valid.")`.
+4. A platform whose adapter is not configured gives `failure("platform", "The platform has no configured adapter.")`, and the route answers status 400. The configuration has an adapter for `apns` when `APNS_KEY_ID` is set, for `fcm` when `FCM_PROJECT_ID` is set and for `webpush` when `VAPID_PUBLIC_KEY` is set.
+5. Change `src/server.ts`: it creates the seal from the data key and passes it to the devices.
 
 **Tests**
 
 | Test name | File | Asserts |
 | --- | --- | --- |
-| `MSG-31: another method is not accepted` | `tests/topics.test.ts` | A `POST` request to `/v1/accounts/a1/topics/alerts` gets status 405. |
-| `MSG-32: settings without an operator credential get 401` | same | A `PUT` request without an `Authorization` header gets status 401. |
-| `MSG-33: a lifetime over 30 days gets 400` | same | A `PUT` request with `ttl_seconds` 2592001 gets status 400. |
-| `MSG-34: a topic without settings has the defaults` | same | `get("a1", "chat")` gives `ttlSeconds` 604800 and `history` false. |
-| `MSG-35: the lifetime of a message is the lifetime of the topic` | same | `lifetimeSeconds({ ttlSeconds: 3600, history: false }, null)` is 3600. |
-| `MSG-36: a shorter time to live is kept` | same | `lifetimeSeconds({ ttlSeconds: 3600, history: false }, 60)` is 60, and with 7200 it is 3600. |
-| `MSG-37: the settings of a topic are returned` | same | After a `PUT` with `ttl_seconds` 3600, a `GET` request with `Authorization: Bearer <token>` for `a1` gives the body `{"account":"a1","topic":"alerts","ttl_seconds":3600,"history":false}`. |
-| `MSG-44: settings without a token get 401` | same | A `GET` request without an `Authorization` header gets status 401. |
+| `PSH-23: the stored token is not the token of the request` | `tests/device-token.test.ts` | After a registration with the token `token-marker-2`, the file `devices.json` of the data directory does not contain `token-marker-2`, and `byToken` finds the device. |
+| `PSH-23: a sealed token opens to the same text` | same | The call `open(seal("abc"))` gives `abc`, and two calls of `seal("abc")` give different texts. |
+| `PSH-47: the platform none needs no token` | same | A registration with the platform `none` and without a token gets status 201, and a registration with the platform `none` and a token gets status 400. |
+| `PSH-48: a platform without an adapter gets 400` | same | With a configuration without `APNS_KEY_ID`, a registration with the platform `apns` gets status 400. |
 
 **Acceptance**
 
 ```sh
-bun test tests/topics.test.ts
+bun test tests/device-token.test.ts
 bun run check
 ```
 
-Expected: `8 pass`, `0 fail`; exit code 0.
+Expected: `4 pass`, `0 fail`; exit code 0
 
 **Done when**
-- [ ] `src/messaging/topics.ts` names no HTTP status.
-- [ ] The default lifetime is one constant in `src/messaging/topics.ts`.
+- [ ] The seal uses a new nonce for every call.
+- [ ] No log line and no answer of the gateway contains the device token.
 
-### M1-S2-T03 Create the queue and the sequence numbers
+### M1-S2-T03 Accept the upgrade request
 
 - Size: medium
-- Depends on: M1-S1-T04
-- Implements: MSG-14, MSG-15, MSG-16, MSG-17, MSG-18
-- Read: docs/specs/messaging/messaging.md section 4.5 "The states of a pending message"; docs/specs/messaging/messaging.md section 4.6 "The queue"
-- Files: create `src/messaging/queue.ts`; create `tests/queue.test.ts`
+- Depends on: M1-S2-T01
+- Implements: CON-1, CON-2, CON-3, CON-4
+- Read: docs/specs/connection/connection.md section 4.1 "The handshake"
+- Files: create `src/session/limits.ts`; create `src/session/upgrade.ts`; create `tests/upgrade.test.ts`
 - Gives:
-  - `QueuedMessage` in `src/messaging/queue.ts`: `interface QueuedMessage { messageId: string; deviceId: string; sender: string; account: string; topic: string; sequence: number; envelope: string; displayText: string | null; expiresAt: number }`
-  - `Queue` in `src/messaging/queue.ts`: `interface Queue { nextSequence(account: string, topic: string): number; enqueue(message: NewMessage, deviceIds: string[]): void; pendingFor(deviceId: string): QueuedMessage[]; remove(messageId: string, deviceId: string): boolean; expire(now: number): QueuedMessage[]; count(): number }`
-  - `NewMessage` in `src/messaging/queue.ts`: `type NewMessage = Omit<QueuedMessage, "deviceId">`
-  - `createQueue` in `src/messaging/queue.ts`: `createQueue(store: Store): Queue`
-- Uses:
-  - `Store` in `src/store/store.ts`: `interface Store { run(sql: string, params?: unknown[]): void; get<T>(sql: string, params?: unknown[]): T | null; all<T>(sql: string, params?: unknown[]): T[]; close(): void }` (M1-S1-T04)
+  - `RateLimiter` in `src/session/limits.ts`: `interface RateLimiter { allow(bucket: string, limit: number, windowSeconds: number): { allowed: boolean; retryAfter: number }; sweep(): void }`
+  - `createRateLimiter` in `src/session/limits.ts`: `createRateLimiter(clock: Clock): RateLimiter`
+  - `UpgradeCheck` in `src/session/upgrade.ts`: `interface UpgradeCheck { address: string; secure: boolean; origin: string | null }`
+  - `checkUpgrade` in `src/session/upgrade.ts`: `checkUpgrade(request: Request, context: RequestContext, config: Config, limits: RateLimiter, waiting: () => number): Outcome<UpgradeCheck>`
+- Uses: none
 
-**Goal.** The gateway numbers the messages of each account and topic and keeps one list of pending messages for each device.
+**Goal.** The gateway upgrades a request only at its own path and on an encrypted connection. The origin must be permitted, and the address must be below the limit of sessions.
 
 **Steps**
-1. Create `src/messaging/queue.ts` with `QueuedMessage`, `Queue` and `createQueue`. `nextSequence` reads `last_value` from `sequences`, adds 1 and writes the new value back with `insert or replace`, in one transaction.
-2. `enqueue` writes one row into `pending` for each device identifier, with the same message identifier, sender, account, topic, sequence, envelope, display text and expiry time.
-3. `pendingFor(deviceId)` gives the rows of the device in the order of `sequence`. The `displayText` value is null when the column is empty.
-4. `remove(messageId, deviceId)` deletes the row and gives false when the row does not exist.
-5. `expire(now)` deletes the rows with `expires_at` below `now` and gives the deleted rows in the order of `sequence`.
-6. `count()` gives the number of rows in `pending`.
+1. Create `src/session/limits.ts` with `RateLimiter` and `createRateLimiter`. A bucket counts the events of one key in a window that starts at its first event, and `allow` gives the seconds until the window ends when the limit is reached.
+2. Create `src/session/upgrade.ts` with `UpgradeCheck` and `checkUpgrade`. The path must be `/v1/connect`, or the result is `failure("path", "The path " + url.pathname + " is not the path of a session.")`.
+3. The request must arrive on an encrypted connection, or the result is `failure("insecure", "The session needs an encrypted connection.")`. Behind a proxy the gateway trusts `X-Forwarded-Proto: https` only from an address in `TRUSTED_PROXIES`.
+4. If the request has an `Origin` header, the origin must be in the allowlist, or the result is `failure("origin", "The origin is not in the allowlist.")`. An empty allowlist permits no origin, and a request without the header is permitted.
+5. An address that starts more than `SESSIONS_PER_MINUTE_PER_ADDRESS` sessions per minute gets `failure("rate", "Too many sessions from this address.")`. More than `MAX_WAITING_SESSIONS` waiting sessions give `failure("waiting", "Too many sessions are waiting for authentication.")`.
+6. The answer of a refused upgrade is a problem document: status 404 for the path, status 403 for an insecure connection and for the origin, status 503 for the waiting sessions and status 429 with `Retry-After` for the rate. A request without the headers `Upgrade: websocket` and `Connection: Upgrade` gets status 400.
+7. The gateway does not negotiate the `permessage-deflate` extension, and the listener sets `perMessageDeflate` to false.
 
 **Tests**
 
 | Test name | File | Asserts |
 | --- | --- | --- |
-| `MSG-14: the sequence numbers of a topic increase by one` | `tests/queue.test.ts` | Two calls of `nextSequence("a1", "alerts")` give 1 and 2, and a call for `chat` gives 1. |
-| `MSG-15: a message is queued for each device` | same | After `enqueue` with the devices `d1` and `d2`, `pendingFor("d1")` and `pendingFor("d2")` each have one row with the message identifier `m1`. |
-| `MSG-16: a device that registers later gets no pending message` | same | After `enqueue` for `d1`, `pendingFor("d3")` is empty. |
-| `MSG-17: a pending message stays until a receipt or the expiry` | same | After `enqueue` with `expiresAt` 61000, `remove("m1", "d1")` is true and `pendingFor("d1")` is empty, and `pendingFor("d2")` still has the row. |
-| `MSG-18: an expired message leaves the queue` | same | After `enqueue` with `expiresAt` 61000, `expire(62000)` gives the two rows and `count()` is 0. |
+| `CON-1: only the path /v1/connect is upgraded` | `tests/upgrade.test.ts` | An upgrade request for `/v1/session` gets status 404, and an upgrade request for `/v1/connect` is upgraded. |
+| `CON-2: an upgrade on a plain connection gets 403` | same | An upgrade request with `secure` false gets status 403. |
+| `CON-3: an origin outside the allowlist gets 403` | same | With the allowlist `["https://app.example"]`, an upgrade request with the origin `https://evil.example` gets status 403, and a request without the header is upgraded. |
+| `CON-4: the 31st session from one address in a minute gets 429` | same | With a manual clock, 30 upgrade requests from one address are upgraded and the next one gets status 429 with the header `Retry-After`. |
 
 **Acceptance**
 
 ```sh
-bun test tests/queue.test.ts
+bun test tests/upgrade.test.ts
 bun run check
 ```
 
-Expected: `5 pass`, `0 fail`; exit code 0.
+Expected: `4 pass`, `0 fail`; exit code 0
 
 **Done when**
-- [ ] `src/messaging/queue.ts` has no SQL statement outside its functions.
-- [ ] `nextSequence` uses one transaction.
+- [ ] The token of a session never appears in the URL of the upgrade request.
+- [ ] `checkUpgrade` reads no session and no device.
 
-### M1-S2-T04 Accept publish requests
+### M1-S2-T04 Keep the sessions and read their frames
 
 - Size: medium
-- Depends on: M1-S1-T05, M1-S1-T06, M1-S1-T07, M1-S2-T01, M1-S2-T02, M1-S2-T03
-- Implements: MSG-1, MSG-2, MSG-3, MSG-4, MSG-5, MSG-7, MSG-8, MSG-9
-- Read: docs/specs/messaging/messaging.md section 4.2 "Two ways to send a message"; docs/specs/messaging/messaging.md section 4.3 "The publish policy"
-- Files: create `src/auth/policy.ts`; create `src/messaging/publish.ts`; create `src/messaging/publish-routes.ts`; change `src/app.ts`; create `tests/publish.test.ts`
+- Depends on: M1-S2-T03
+- Implements: CON-5, CON-20, CON-21, CON-30
+- Read: docs/specs/connection/connection.md section 4.2 "The states of a session"; docs/specs/connection/connection.md section 4.8 "The frames of a session"
+- Files: create `src/session/close-codes.ts`; create `src/session/sessions.ts`; change `src/server.ts`; create `tests/socket.ts`; create `tests/sessions.test.ts`
 - Gives:
-  - `PublishPolicy` in `src/auth/policy.ts`: `interface PublishPolicy { allows(credentialHash: string, account: string, topic: string): boolean }`
-  - `parsePolicy` in `src/auth/policy.ts`: `parsePolicy(text: string): Outcome<PublishPolicy>`
-  - `PublishInput` in `src/messaging/publish.ts`: `interface PublishInput { sender: string; to: string; topic: string; envelope: unknown; idempotencyKey: string; ttlSeconds: number | null; displayText: string | null }`
-  - `PublishResult` in `src/messaging/publish.ts`: `interface PublishResult { id: string; sequence: number }`
-  - `Publisher` in `src/messaging/publish.ts`: `interface Publisher { submit(input: PublishInput): Outcome<PublishResult> }`
-  - `PublisherDeps` in `src/messaging/publish.ts`: `interface PublisherDeps { queue: Queue; topics: TopicSettingsStore; devices: DeviceRegistry; clock: Clock; logger: Logger }`
-  - `createPublisher` in `src/messaging/publish.ts`: `createPublisher(deps: PublisherDeps): Publisher`
-  - `publishRoutes` in `src/messaging/publish-routes.ts`: `publishRoutes(publisher: Publisher, policy: PublishPolicy, config: Config, logger: Logger): Route[]`
-- Uses:
-  - `failure` in `src/result.ts`: `failure(reason: string, message: string): Failure` (M1-S1-T01)
-  - `success` in `src/result.ts`: `success<T>(value: T): Success<T>` (M1-S1-T01)
-  - `Route` in `src/http/router.ts`: `interface Route { method: string; path: string; handler: (req: Request, params: Params, address: string) => Promise<Response> }` (M1-S1-T05)
-  - `jsonResponse` in `src/http/respond.ts`: `jsonResponse(status: number, body: unknown, headers?: Record<string, string>): Response` (M1-S1-T05)
-  - `readJsonBody` in `src/http/respond.ts`: `readJsonBody(req: Request, limitBytes: number): Promise<Outcome<unknown>>` (M1-S1-T05)
-  - `checkCredential` in `src/auth/credentials.ts`: `checkCredential(value: string, hashes: string[]): boolean` (M1-S1-T07)
-  - `DeviceRegistry` in `src/devices/registry.ts`: `interface DeviceRegistry { register(account: string, input: DeviceInput, address: string): Promise<Outcome<"created" | "updated">>; remove(account: string, deviceId: string): boolean; isRegistered(account: string, deviceId: string): boolean; keysOf(account: string): DeviceKey[] }` (M1-S2-T01)
-  - `TopicSettingsStore` in `src/messaging/topics.ts`: `interface TopicSettingsStore { set(account: string, topic: string, settings: TopicSettings): void; get(account: string, topic: string): TopicSettings; remove(account: string, topic: string): void }` (M1-S2-T02)
-  - `lifetimeSeconds` in `src/messaging/topics.ts`: `lifetimeSeconds(settings: TopicSettings, requested: number | null): number` (M1-S2-T02)
-  - `Queue` in `src/messaging/queue.ts`: `interface Queue { nextSequence(account: string, topic: string): number; enqueue(message: NewMessage, deviceIds: string[]): void; pendingFor(deviceId: string): QueuedMessage[]; remove(messageId: string, deviceId: string): boolean; expire(now: number): QueuedMessage[]; count(): number }` (M1-S2-T03)
+  - `closeCodes` in `src/session/close-codes.ts`: `const closeCodes = { normal: 1000, idle: 1001, internal: 1011, restart: 1012, slow: 1013, badFrame: 4400, tokenInvalid: 4401, forbidden: 4403, authTimeout: 4408, tooLarge: 4413, rateLimited: 4429 } as const`
+  - `MemberRef` in `src/session/sessions.ts`: `type MemberRef = { kind: "device"; account: string; deviceId: string } | { kind: "service"; service: string }`
+  - `Socket` in `src/session/sessions.ts`: `interface Socket { send(text: string): number; close(code: number, reason: string): void; getBufferedAmount(): number }`
+  - `Session` in `src/session/sessions.ts`: `interface Session { id: string; state: "waiting" | "open"; member: MemberRef | null; claims: TokenClaims | null; openedAt: number; lastFrameAt: number; lastBeatAt: number; socket: Socket }`
+  - `FrameHandlers` in `src/session/sessions.ts`: `type FrameHandlers = Record<string, (session: Session, frame: Record<string, unknown>) => void>`
+  - `SessionDeps` in `src/session/sessions.ts`: `interface SessionDeps { config: Config; clock: Clock; devices: Devices; keys: IssuerKeys; nonces: NonceStore; revocations: Revocations; metrics: Metrics; logger: Logger; audit: Audit; limits: RateLimiter; frameHandlers: FrameHandlers }`
+  - `SessionReader` in `src/session/sessions.ts`: `interface SessionReader { waiting(): number; of(member: MemberRef): Session[] }`
+  - `Sessions` in `src/session/sessions.ts`: `interface Sessions extends SessionReader { open(socket: Socket): void; message(socket: Socket, data: string | Uint8Array): void; closed(socket: Socket): void; send(member: MemberRef, frame: unknown): boolean; close(member: MemberRef, code: number): void; closeAll(code: number): void; sweep(): void }`
+  - `createSessions` in `src/session/sessions.ts`: `createSessions(deps: SessionDeps): Sessions`
+  - `Gateway` in `src/server.ts`: `interface Gateway { url: string; port: number; clock: Clock; store: Store; router: Router; metrics: Metrics; health: Health; revocations: Revocations; devices: Devices; sessions: Sessions; auth: AuthDeps; sweep(): void; stop(): Promise<void> }`
+  - `TestSocket` in `tests/socket.ts`: `interface TestSocket { send(text: string): void; sendBinary(bytes: Uint8Array): void; next(): Promise<Record<string, unknown>>; closeCode(): Promise<number>; close(): void }`
+  - `openSocket` in `tests/socket.ts`: `openSocket(url: string, headers?: Record<string, string>): Promise<TestSocket>`
+- Uses: none
 
-**Goal.** A publisher with a credential and a rule of the policy sends a message. The gateway queues it for each device of the account.
+**Goal.** The gateway keeps every session with its state and its member. It reads the frames of a session and answers an invalid frame with a close code. A waiting session receives nothing.
 
 **Steps**
-1. Create `src/auth/policy.ts` with `PublishPolicy` and `parsePolicy`. The text is a JSON array of rules with the keys `credential`, `account` and `topics`. `allows` is true when a rule has the same credential hash, an account of `*` or the account, and a topic list with `*` or the topic.
-2. An empty array is a policy that permits nothing. A text that is not an array of rules gives `failure("policy", "The publish policy is not valid.")`.
-3. Create `src/messaging/publish.ts` with `PublishInput`, `PublishResult`, `Publisher`, `PublisherDeps` and `createPublisher`. The account of `to` must match `[A-Za-z0-9_-]{1,64}` and the topic must match `[a-z0-9][a-z0-9._-]{0,63}`. Otherwise the result is `failure("bad_request", "The message is not valid.")`.
-4. `submit` gives `failure("not_found", "The account has no device.")` when `devices.keysOf(to)` is empty. Otherwise it takes the next sequence number, computes the expiry time with `lifetimeSeconds` and `clock.now()`, and enqueues one row for each device with a new UUID as the message identifier.
-5. A `ttlSeconds` above the lifetime of the topic gives `failure("bad_request", "The message is not valid.")`. A valid message gives `success` with the identifier and the sequence number.
-6. Create `src/messaging/publish-routes.ts` with `publishRoutes`. The route is `POST /v1/messages`. It reads the body with `readJsonBody(req, 131072)`: the keys `to`, `topic`, `envelope` and `idempotency_key`, and the optional keys `ttl_seconds` and `display_text`.
-7. The route checks the credential of the `Authorization` header with `checkCredential` against `config.publishCredentials`. Without a valid credential the answer is status 401 with `{"error":"unauthorized"}`. Without a rule of the policy the answer is status 403 with `{"error":"forbidden"}`.
-8. Otherwise the route calls `submit` and answers status 202 with the keys `id` and `sequence`. A failure answers with its reason as the value of `error`: `bad_request` 400, `not_found` 404, `too_large` 413, `conflict` 409, `rate_limited` 429. Each rejected request writes the audit event `publish_rejected`. Add the route to the router in `src/app.ts`.
+1. Create `src/session/close-codes.ts` with `closeCodes`. The names are the meanings of table 1 of the connection specification.
+2. Create `src/session/sessions.ts` with `MemberRef`, `Socket`, `Session`, `FrameHandlers`, `SessionDeps`, `SessionReader`, `Sessions` and `createSessions`. A new socket is a session in the state `waiting` with an identifier of 16 random bytes in base64url.
+3. `message` closes the session with `closeCodes.badFrame` when the data is binary. A text frame that is not a JSON object with a string field `type` closes the session with the same code.
+4. In the state `waiting` the session reads no frame other than `authenticate`, and every other frame closes it with `closeCodes.badFrame`. In the state `open` a frame whose type is not one of the types of table 2 of the connection specification closes the session with the same code, and a frame of table 2 goes to its handler.
+5. `send` writes the frame to every open session of the member and gives false when the member has no open session. `close` closes every open session of a member, and `closeAll` closes every session.
+6. `sweep` runs the timers of the sessions. The cards of this sprint add the timer of the authentication, the heartbeat and the idle close to it.
+7. Change `src/server.ts`: the fetch handler calls the upgrade check for a request with the header `Upgrade: websocket` and upgrades a request that passes. The socket handlers call `sessions.open`, `sessions.message` and `sessions.closed`.
+8. Create `tests/socket.ts` with `TestSocket` and `openSocket`. The socket collects the frames in a queue, so `next` gives the frames in their order and `closeCode` gives the code of the close.
 
 **Tests**
 
 | Test name | File | Asserts |
 | --- | --- | --- |
-| `MSG-1: another method is not accepted` | `tests/publish.test.ts` | A `GET` request to `/v1/messages` gets status 405. |
-| `MSG-2: a request without a publish credential gets 401` | same | A `POST` request without an `Authorization` header gets status 401. |
-| `MSG-3: a credential without a rule gets 403` | same | With a rule for `a1` only, a publish request to `a2` gets status 403. |
-| `MSG-4: an empty policy rejects every request` | same | With `PUBLISH_POLICY=[]`, a publish request with a valid credential gets status 403. |
-| `MSG-5: an invalid topic gets 400` | same | A publish request with the topic `Alerts!` gets status 400. |
-| `MSG-7: a time to live above the topic lifetime gets 400` | same | With the lifetime of `alerts` at 3600 seconds, a publish request with `ttl_seconds` 7200 gets status 400. |
-| `MSG-8: an account without a device gets 404` | same | A publish request to `a3` gets status 404. |
-| `MSG-9: a valid request gets 202 with the identifier and the sequence` | same | A valid publish request gets status 202 and a body with the keys `id` and `sequence` 1. |
+| `CON-5: a waiting session above the limit gets 503` | `tests/sessions.test.ts` | With `MAX_WAITING_SESSIONS` set to 1, a second upgrade request that does not authenticate gets status 503. |
+| `CON-20: a frame that is not a JSON object with a type closes with 4400` | same | A session that sends `[]` closes with code 4400, and a session that sends `{"kind":"x"}` closes with code 4400. |
+| `CON-21: a binary frame closes with 4400` | same | A session that sends a binary frame closes with code 4400. |
+| `CON-30: an unknown frame type closes with 4400` | same | A session that sends `{"type":"unknown"}` closes with code 4400. |
 
 **Acceptance**
 
 ```sh
-bun test tests/publish.test.ts
+bun test tests/sessions.test.ts
 bun run check
 ```
 
-Expected: `8 pass`, `0 fail`; exit code 0.
+Expected: `4 pass`, `0 fail`; exit code 0
 
 **Done when**
-- [ ] `src/messaging/publish.ts` names no HTTP status.
-- [ ] `src/auth/policy.ts` compares the hash of a credential and never the credential.
+- [ ] `src/session/sessions.ts` uses no timer of the runtime: the gateway calls `sweep`.
+- [ ] A closed session is removed from the registry immediately.
 
-### M1-S2-T05 Keep the idempotency keys
-
-- Size: small
-- Depends on: M1-S1-T04, M1-S2-T04
-- Implements: MSG-10, MSG-11, MSG-12, MSG-13
-- Read: docs/specs/messaging/messaging.md section 4.10 "Idempotency"
-- Files: create `src/messaging/idempotency.ts`; change `src/messaging/publish.ts`; change `src/app.ts`; create `tests/idempotency.test.ts`
-- Gives:
-  - `IdempotencyStore` in `src/messaging/idempotency.ts`: `interface IdempotencyStore { find(sender: string, key: string): { messageId: string; sequence: number; envelopeHash: string } | null; save(sender: string, key: string, messageId: string, sequence: number, envelopeHash: string): void; purge(olderThan: number): void }`
-  - `createIdempotencyStore` in `src/messaging/idempotency.ts`: `createIdempotencyStore(store: Store): IdempotencyStore`
-  - `PublisherDeps` in `src/messaging/publish.ts`: `interface PublisherDeps { queue: Queue; topics: TopicSettingsStore; devices: DeviceRegistry; idempotency: IdempotencyStore; clock: Clock; logger: Logger }`
-- Uses:
-  - `failure` in `src/result.ts`: `failure(reason: string, message: string): Failure` (M1-S1-T01)
-  - `Store` in `src/store/store.ts`: `interface Store { run(sql: string, params?: unknown[]): void; get<T>(sql: string, params?: unknown[]): T | null; all<T>(sql: string, params?: unknown[]): T[]; close(): void }` (M1-S1-T04)
-
-**Goal.** A sender that repeats a message with the same idempotency key gets the first message. A key that the sender used with another envelope is a conflict.
-
-**Steps**
-1. Create `src/messaging/idempotency.ts` with `IdempotencyStore` and `createIdempotencyStore`. The envelope hash is the SHA-256 of `JSON.stringify(envelope)` in hexadecimal.
-2. `find` gives the row of the sender and the key or null. `save` writes the row with `insert or replace` and the time of the clock. `purge(olderThan)` deletes the rows with `created_at` below the value.
-3. Change `src/messaging/publish.ts`: `PublisherDeps` gets `idempotency`. `submit` calls `find` before it assigns the identifier.
-4. A key that the sender used with the same envelope hash gives the identifier and the sequence number of the first message, and it queues nothing.
-5. A key that the sender used with another envelope hash gives `failure("conflict", "The idempotency key is already used.")`.
-6. A new key is saved after the message is queued, and `submit` purges the keys that are older than 24 hours. Change `src/app.ts` to pass the store.
-
-**Tests**
-
-| Test name | File | Asserts |
-| --- | --- | --- |
-| `MSG-10: two messages have different identifiers` | `tests/idempotency.test.ts` | Two publish requests with the keys `k1` and `k2` give two different `id` values. |
-| `MSG-11: the same key and envelope give the same message` | same | A second publish request with the key `k1` and the same envelope gets status 202, the same `id`, and the queue has one row for `d1`. |
-| `MSG-12: the same key with another envelope gets 409` | same | A second publish request with the key `k1` and another envelope gets status 409. |
-| `MSG-13: a key older than 24 hours is not kept` | same | After the clock advances 24 hours, a publish request with the key `k1` and the same envelope gets a new `id`. |
-
-**Acceptance**
-
-```sh
-bun test tests/idempotency.test.ts
-bun run check
-```
-
-Expected: `4 pass`, `0 fail`; exit code 0.
-
-**Done when**
-- [ ] `src/messaging/idempotency.ts` stores no envelope.
-- [ ] The envelope hash uses the same serialization as the queue.
-
-### M1-S2-T06 Deliver the pending messages on a session
+### M1-S2-T05 Authenticate a session with a device
 
 - Size: medium
-- Depends on: M1-S1-T12, M1-S2-T03
-- Implements: MSG-20, MSG-21, MSG-22
-- Read: docs/specs/messaging/messaging.md section 4.7 "Delivery and receipts"
-- Files: create `src/messaging/delivery.ts`; change `src/session/sessions.ts`; change `src/app.ts`; create `tests/delivery.test.ts`
-- Gives:
-  - `Delivery` in `src/messaging/delivery.ts`: `interface Delivery { deliver(ws: Socket, deviceId: string): void; onReceipt(deviceId: string, messageId: string): void; onClose(deviceId: string): void; sweep(): void }`
-  - `DeliveryDeps` in `src/messaging/delivery.ts`: `interface DeliveryDeps { queue: Queue; clock: Clock }`
-  - `createDelivery` in `src/messaging/delivery.ts`: `createDelivery(deps: DeliveryDeps): Delivery`
-  - `SessionDeps` in `src/session/sessions.ts`: `interface SessionDeps { config: Config; clock: Clock; verifier: TokenVerifier; devices: DeviceRegistry; logger: Logger; limiter: ConnectionLimiter; revocation: Revocation; delivery: Delivery }`
-- Uses:
-  - `createSessions` in `src/session/sessions.ts`: `createSessions(deps: SessionDeps): Sessions` (M1-S1-T10)
-  - `sendFrame` in `src/session/sessions.ts`: `sendFrame(ws: Socket, frame: unknown, limitBytes: number): void` (M1-S1-T12)
-  - `Queue` in `src/messaging/queue.ts`: `interface Queue { nextSequence(account: string, topic: string): number; enqueue(message: NewMessage, deviceIds: string[]): void; pendingFor(deviceId: string): QueuedMessage[]; remove(messageId: string, deviceId: string): boolean; expire(now: number): QueuedMessage[]; count(): number }` (M1-S2-T03)
-
-**Goal.** An open session receives the pending messages of its device in sequence order. At most 32 messages without a receipt are in flight.
-
-**Steps**
-1. Create `src/messaging/delivery.ts` with `Delivery`, `DeliveryDeps` and `createDelivery`. The delivery keeps for each open device its socket and the identifiers of the messages in flight.
-2. `deliver(ws, deviceId)` reads `queue.pendingFor(deviceId)` and sends the messages that are not in flight, in the order of the sequence numbers, until 32 messages are in flight.
-3. Each message goes in a frame of the type `message` with the keys `id`, `from`, `topic`, `sequence`, `envelope` and `expires_at`. The `id` is the message identifier, `from` is the sender, `expires_at` is the expiry time in milliseconds and `envelope` is the parsed envelope.
-4. `onReceipt(deviceId, messageId)` removes the message from the in-flight list and calls `deliver` again for the device. `onClose(deviceId)` forgets the socket and the in-flight list of the device.
-5. `sweep` calls `queue.expire(clock.now())`, so that an expired message is not delivered.
-6. Change `src/session/sessions.ts`: `SessionDeps` gets `delivery`. After a session becomes open, the registry calls `delivery.deliver(ws, deviceId)`, a `receipt` frame goes to `delivery.onReceipt`, and the close of a session calls `delivery.onClose`.
-7. Change `src/app.ts`: create the delivery with the queue, pass it to `createSessions`, and call `delivery.sweep()` in the sweep of the app.
-
-**Tests**
-
-| Test name | File | Asserts |
-| --- | --- | --- |
-| `MSG-20: the pending messages arrive in sequence order` | `tests/delivery.test.ts` | After three messages on `alerts` and `chat` are queued for `d1`, the session of `d1` receives three `message` frames with the sequences 1, 2 and 3. |
-| `MSG-21: a message frame has its six keys` | same | The first `message` frame has the keys `id`, `from`, `topic`, `sequence`, `envelope` and `expires_at`, and the `envelope` value equals the published envelope. |
-| `MSG-22: at most 32 messages are in flight` | same | With 40 queued messages and no receipt, the session receives 32 `message` frames, and after one receipt it receives one more. |
-
-**Acceptance**
-
-```sh
-bun test tests/delivery.test.ts
-bun run check
-```
-
-Expected: `3 pass`, `0 fail`; exit code 0.
-
-**Done when**
-- [ ] `src/messaging/delivery.ts` sends every frame through `sendFrame`.
-- [ ] The delivery keeps no copy of an envelope.
-
-### M1-S2-T07 Handle receipts, repeated delivery and push requests
-
-- Size: medium
-- Depends on: M1-S2-T03, M1-S2-T04, M1-S2-T06
-- Implements: MSG-19, MSG-23, MSG-24, MSG-25, MSG-26, MSG-27, MSG-28, CON-27
-- Read: docs/specs/messaging/messaging.md section 4.7 "Delivery and receipts"; docs/specs/messaging/messaging.md section 4.9 "Push fallback"
-- Files: create `src/messaging/push-requests.ts`; change `src/messaging/delivery.ts`; change `src/messaging/publish.ts`; change `src/session/sessions.ts`; change `src/app.ts`; create `tests/receipts.test.ts`
-- Gives:
-  - `PushRequest` in `src/messaging/push-requests.ts`: `interface PushRequest { deviceId: string; message: QueuedMessage; at: number }`
-  - `PushRequests` in `src/messaging/push-requests.ts`: `interface PushRequests { request(deviceId: string, message: QueuedMessage): void; take(now: number): PushRequest[] }`
-  - `createPushRequests` in `src/messaging/push-requests.ts`: `createPushRequests(clock: Clock): PushRequests`
-  - `DeliveryDeps` in `src/messaging/delivery.ts`: `interface DeliveryDeps { queue: Queue; clock: Clock; pushRequests: PushRequests }`
-  - `PublisherDeps` in `src/messaging/publish.ts`: `interface PublisherDeps { queue: Queue; topics: TopicSettingsStore; devices: DeviceRegistry; idempotency: IdempotencyStore; sessions: Sessions; pushRequests: PushRequests; clock: Clock; logger: Logger }`
-  - `Sessions` in `src/session/sessions.ts`: `interface Sessions { open(ws: Socket): void; message(ws: Socket, data: string | Uint8Array): Promise<void>; close(ws: Socket): void; sweep(): void; closeAccount(account: string, code: number): void; count(account: string): number; has(deviceId: string): boolean; closeAll(code: number): void }`
-- Uses:
-  - `createDelivery` in `src/messaging/delivery.ts`: `createDelivery(deps: DeliveryDeps): Delivery` (M1-S2-T06)
-  - `createPublisher` in `src/messaging/publish.ts`: `createPublisher(deps: PublisherDeps): Publisher` (M1-S2-T04)
-  - `QueuedMessage` in `src/messaging/queue.ts`: `interface QueuedMessage { messageId: string; deviceId: string; sender: string; account: string; topic: string; sequence: number; envelope: string; displayText: string | null; expiresAt: number }` (M1-S2-T03)
-  - `Queue` in `src/messaging/queue.ts`: `interface Queue { nextSequence(account: string, topic: string): number; enqueue(message: NewMessage, deviceIds: string[]): void; pendingFor(deviceId: string): QueuedMessage[]; remove(messageId: string, deviceId: string): boolean; expire(now: number): QueuedMessage[]; count(): number }` (M1-S2-T03)
-
-**Goal.** A receipt removes a pending message, and a message without a receipt is sent again. A device without a session gets a push request.
-
-**Steps**
-1. Create `src/messaging/push-requests.ts` with `PushRequest`, `PushRequests` and `createPushRequests`. `request` ignores a message whose `expiresAt` is below `clock.now()` and otherwise appends the request with the time of the clock. `take(now)` gives the requests with `at` up to `now` and removes them.
-2. Change `src/session/sessions.ts`: `Sessions` gets `has(deviceId)`, which is true when a session of the device is open.
-3. Change `src/messaging/publish.ts`: `PublisherDeps` gets `sessions` and `pushRequests`. After the queue, `submit` calls `pushRequests.request(deviceId, message)` for each device where `sessions.has(deviceId)` is false.
-4. Change `src/messaging/delivery.ts`: `DeliveryDeps` gets `pushRequests`, and each message in flight keeps the time of its first send and a flag for the push request.
-5. `sweep` sends a message in flight again when 30 seconds have passed after its first send, and it calls `pushRequests.request(deviceId, message)` one time for that message.
-6. `onReceipt` removes the message from the queue with `queue.remove(messageId, deviceId)` and from the in-flight list. A receipt for a message that is not in the queue for the device changes nothing.
-7. `onClose(deviceId)` forgets the socket and the in-flight list. The pending messages stay in the queue.
-8. Change `src/app.ts`: create the push requests and pass them and the sessions to `createPublisher` and `createDelivery`.
-
-**Tests**
-
-| Test name | File | Asserts |
-| --- | --- | --- |
-| `MSG-23: a client sends a receipt after it stores the message` | `tests/receipts.test.ts` | A test client that receives a `message` frame and stores it sends `{"type":"receipt","id":"<id>"}` with the same `id`. |
-| `MSG-24: a receipt removes the pending message` | same | After the receipt for `m1`, `pendingFor("d1")` is empty and `pendingFor("d2")` has one row. |
-| `MSG-25: a message without a receipt is sent again after 30 seconds` | same | After the clock advances 30 seconds and the app sweeps, the session receives the same `message` frame again. |
-| `MSG-26: a receipt for an unknown message changes nothing` | same | A `receipt` frame for `m9` leaves the session open, and `pendingFor("d1")` has one row. |
-| `MSG-27: a device without a session gets a push request` | same | After a publish to `a1` with no session for `d1`, `take(now)` gives one request for `d1`. |
-| `MSG-28: a late receipt gives a push request` | same | With an open session for `d1` and no receipt, after 30 seconds of the clock and a sweep, `take(now)` gives one request for `d1`. |
-| `MSG-19: an expired message gives no push request` | same | A publish with `ttl_seconds` 1 and no session gives no request after the clock advances 2 seconds. |
-| `CON-27: a closed session keeps the pending messages` | same | After the session of `d1` closes without a receipt, `pendingFor("d1")` has one row, and a new session for `d1` receives the message. |
-
-**Acceptance**
-
-```sh
-bun test tests/receipts.test.ts
-bun run check
-```
-
-Expected: `8 pass`, `0 fail`; exit code 0.
-
-**Done when**
-- [ ] `src/messaging/push-requests.ts` keeps no request for an expired message.
-- [ ] A push request holds no device token.
-
-### M1-S2-T08 Accept the publish frame of a client
-
-- Size: medium
-- Depends on: M1-S2-T04, M1-S2-T07
-- Implements: MSG-38, MSG-39, MSG-40, MSG-41, MSG-42, MSG-43
-- Read: docs/specs/messaging/messaging.md section 4.2 "Two ways to send a message"; docs/specs/messaging/messaging.md section 4.11 "The answers to a client"
-- Files: change `src/session/sessions.ts`; change `src/app.ts`; create `tests/publish-frame.test.ts`
-- Gives:
-  - `FrameHandlers` in `src/session/sessions.ts`: `interface FrameHandlers { publish(account: string, frame: Frame): Outcome<PublishResult> }`
-  - `SessionDeps` in `src/session/sessions.ts`: `interface SessionDeps { config: Config; clock: Clock; verifier: TokenVerifier; devices: DeviceRegistry; logger: Logger; limiter: ConnectionLimiter; revocation: Revocation; delivery: Delivery; handlers: FrameHandlers }`
-- Uses:
-  - `PublishInput` in `src/messaging/publish.ts`: `interface PublishInput { sender: string; to: string; topic: string; envelope: unknown; idempotencyKey: string; ttlSeconds: number | null; displayText: string | null }` (M1-S2-T04)
-  - `Frame` in `src/session/frames.ts`: `interface Frame { type: string; [key: string]: unknown }` (M1-S1-T10)
-  - `PublishResult` in `src/messaging/publish.ts`: `interface PublishResult { id: string; sequence: number }` (M1-S2-T04)
-
-**Goal.** A client sends a message on its session with a publish frame. The gateway answers with a published frame or an error frame.
-
-**Steps**
-1. Change `src/session/sessions.ts`: `SessionDeps` gets `handlers`, and a `publish` frame in the state `open` goes to `handlers.publish(account, frame)`.
-2. The session reads the keys `id`, `to`, `topic`, `envelope`, `idempotency_key`, `ttl_seconds` and `display_text` from the frame. The sender is the account of the session.
-3. On a success the gateway sends a `published` frame with the keys `id`, `message_id` and `sequence`: the request identifier, the message identifier and the sequence number of the result.
-4. On a failure the gateway sends an `error` frame with the keys `id`, `code` and `status`: the request identifier, the reason of the failure and its status. The session stays open.
-5. The statuses are `bad_request` 400, `unauthorized` 401, `forbidden` 403, `not_found` 404, `conflict` 409, `too_large` 413 and `rate_limited` 429.
-6. Change `src/app.ts`: the handler builds a `PublishInput` from the frame and calls `publisher.submit`. The credential check and the policy check do not run for a frame.
-
-**Tests**
-
-| Test name | File | Asserts |
-| --- | --- | --- |
-| `MSG-38: the sender is the account of the session` | `tests/publish-frame.test.ts` | A `publish` frame from a session of `a1` to `a2` gives a `message` frame for the device of `a2` whose `from` value is `a1`. |
-| `MSG-39: a publish frame gets the checks of a publish request` | same | A `publish` frame with the topic `Alerts!` gets an `error` frame with the code `bad_request`, and a frame to an account without a device gets the code `not_found`. |
-| `MSG-40: an accepted publish frame gets a published frame` | same | A valid `publish` frame gets a frame with the type `published`. |
-| `MSG-41: a rejected publish frame keeps the session open` | same | After an `error` frame for an invalid topic, a valid `publish` frame on the same session gets a `published` frame. |
-| `MSG-42: the published frame has three keys` | same | The `published` frame for the request identifier `r1` has `id` `r1`, a `message_id` and a `sequence`. |
-| `MSG-43: the error frame has three keys` | same | The `error` frame for the request identifier `r1` has `id` `r1`, the code `bad_request` and the status 400. |
-
-**Acceptance**
-
-```sh
-bun test tests/publish-frame.test.ts
-bun run check
-```
-
-Expected: `6 pass`, `0 fail`; exit code 0.
-
-**Done when**
-- [ ] `src/session/sessions.ts` reads no publish credential.
-- [ ] An `error` frame holds no message text.
-
-### M1-S2-T09 Limit the rate of sending
-
-- Size: medium
-- Depends on: M1-S1-T05, M1-S2-T07
-- Implements: MSG-29, MSG-30, SEC-12
-- Read: docs/specs/messaging/messaging.md section 5 "Requirements"; docs/specs/security/security-controls.md section 4.4 "Rate limits"
-- Files: create `src/messaging/rate-limit.ts`; change `src/messaging/publish.ts`; change `src/http/respond.ts`; change `src/app.ts`; create `tests/publish-limits.test.ts`
-- Gives:
-  - `MessageLimiter` in `src/messaging/rate-limit.ts`: `interface MessageLimiter { allow(sender: string, account: string): Outcome<true> }`
-  - `createMessageLimiter` in `src/messaging/rate-limit.ts`: `createMessageLimiter(clock: Clock, perSender: number, perAccount: number): MessageLimiter`
-  - `PublisherDeps` in `src/messaging/publish.ts`: `interface PublisherDeps { queue: Queue; topics: TopicSettingsStore; devices: DeviceRegistry; idempotency: IdempotencyStore; sessions: Sessions; pushRequests: PushRequests; limiter: MessageLimiter; clock: Clock; logger: Logger }`
-- Uses:
-  - `createPublisher` in `src/messaging/publish.ts`: `createPublisher(deps: PublisherDeps): Publisher` (M1-S2-T04)
-  - `failure` in `src/result.ts`: `failure(reason: string, message: string): Failure` (M1-S1-T01)
-  - `jsonResponse` in `src/http/respond.ts`: `jsonResponse(status: number, body: unknown, headers?: Record<string, string>): Response` (M1-S1-T05)
-
-**Goal.** The gateway rejects a message when its sender or its recipient account exceeds the rate limit. The answer tells the sender when to try again.
-
-**Steps**
-1. Create `src/messaging/rate-limit.ts` with `MessageLimiter` and `createMessageLimiter`. It counts the messages of each sender and of each account in the last minute of the clock.
-2. `allow` gives `failure("rate_limited", "The sender sends too many messages.")` above `perSender` for the sender, and `failure("rate_limited", "The account receives too many messages.")` above `perAccount` for the account.
-3. Change `src/messaging/publish.ts`: `PublisherDeps` gets `limiter`, and `submit` calls `limiter.allow(sender, to)` before it reads the idempotency key.
-4. Change `src/http/respond.ts`: `jsonResponse` adds the header `Retry-After` with the value `60` when the status is 429.
-5. Change `src/app.ts`: pass the limiter to `createPublisher`.
-
-**Tests**
-
-| Test name | File | Asserts |
-| --- | --- | --- |
-| `MSG-29: the 121st message of a sender in a minute gets 429` | `tests/publish-limits.test.ts` | After 120 publish requests with one credential in one minute, the next gets status 429. |
-| `MSG-30: the 601st message of an account in a minute gets 429` | same | With 6 credentials in the policy, after 600 publish requests to `a1` in one minute, the next gets status 429. |
-| `SEC-12: an answer with 429 has the Retry-After header` | same | The answer with status 429 has the header `Retry-After` with the value `60`. |
-
-**Acceptance**
-
-```sh
-bun test tests/publish-limits.test.ts
-bun run check
-```
-
-Expected: `3 pass`, `0 fail`; exit code 0.
-
-**Done when**
-- [ ] `src/messaging/rate-limit.ts` counts only accepted messages.
-- [ ] The value of `Retry-After` is one constant.
-
-### M1-S2-T10 Check the envelope of a message
-
-- Size: medium
-- Depends on: M1-S2-T01, M1-S2-T09
-- Implements: ENC-7, ENC-8, ENC-9, ENC-10, ENC-11, ENC-12
-- Read: docs/specs/encryption/end-to-end-encryption.md section 4.2 "The envelope"; docs/specs/encryption/end-to-end-encryption.md section 4.3 "The checks of the gateway"
-- Files: create `src/encryption/envelope.ts`; create `tests/envelope.ts`; change `src/messaging/publish.ts`; create `tests/envelope-checks.test.ts`
-- Gives:
-  - `checkEnvelope` in `src/encryption/envelope.ts`: `checkEnvelope(envelope: unknown, sender: string, account: string, topic: string, deviceIds: string[]): Outcome<true>`
-  - `makeEnvelope` in `tests/envelope.ts`: `makeEnvelope(from: string, to: string, topic: string, deviceIds: string[]): Record<string, unknown>`
-- Uses:
-  - `failure` in `src/result.ts`: `failure(reason: string, message: string): Failure` (M1-S1-T01)
-  - `success` in `src/result.ts`: `success<T>(value: T): Success<T>` (M1-S1-T01)
-
-**Goal.** The gateway checks the fields, the sizes and the recipient list of an envelope before it queues the message.
-
-**Steps**
-1. Create `src/encryption/envelope.ts` with `checkEnvelope`. It works on the parsed envelope and gives `success(true)`, `failure("bad_request", "The envelope is not valid.")` or `failure("too_large", "The envelope is too large.")`.
-2. The size of `JSON.stringify(envelope)` is at most 49152 bytes.
-3. The fields `v` 1, `alg` `hpke-x25519-hkdf-sha256-aes256gcm`, `from`, `to` and `topic` must be present, and `from`, `to` and `topic` must equal the sender, the account and the topic of the message.
-4. The `ciphertext` value must be base64url and at least 17 bytes after decoding.
-5. The `recipients` value must be an array with one entry for each device identifier of the account, in the order of the identifiers, and with no other entry.
-6. Each entry must have `device_id` equal to the identifier, `enc` of 32 bytes in base64url and `wrapped_key` of 48 bytes in base64url.
-7. Change `src/messaging/publish.ts`: `submit` calls `checkEnvelope` with the devices of the account before it queues the message. The reason `too_large` gives status 413.
-8. Create `tests/envelope.ts` with `makeEnvelope`. It builds an envelope with `v` 1, the algorithm `hpke-x25519-hkdf-sha256-aes256gcm`, `from`, `to`, `topic`, a `ciphertext` of 32 random bytes in base64url and one recipient for each device with a random `enc` of 32 bytes and a random `wrapped_key` of 48 bytes.
-
-**Tests**
-
-| Test name | File | Asserts |
-| --- | --- | --- |
-| `ENC-7: an envelope over 48 KiB gets 413` | `tests/envelope-checks.test.ts` | A publish request with an envelope of 49153 bytes gets status 413. |
-| `ENC-8: an envelope without the algorithm gets 400` | same | A publish request with an envelope without `alg` gets status 400. |
-| `ENC-9: an envelope of another sender gets 400` | same | A `publish` frame from a session of `a1` with the `from` value `a2` gets an `error` frame with the code `bad_request`. |
-| `ENC-10: an envelope with a missing device gets 400` | same | With the devices `d1` and `d2`, a publish request with a recipient for `d1` only gets status 400. |
-| `ENC-11: an enc value of 31 bytes gets 400` | same | A publish request with an `enc` value of 31 bytes gets status 400. |
-| `ENC-12: a ciphertext that is not base64url gets 400` | same | A publish request with the `ciphertext` value `***` gets status 400. |
-
-**Acceptance**
-
-```sh
-bun test tests/envelope-checks.test.ts
-bun run check
-```
-
-Expected: `6 pass`, `0 fail`; exit code 0.
-
-**Done when**
-- [ ] `src/encryption/envelope.ts` decodes no ciphertext.
-- [ ] `src/encryption/envelope.ts` imports nothing from the messaging module.
-
-### M1-S2-T11 Keep the envelope opaque and add the demonstration
-
-- Size: medium
-- Depends on: M1-S1-T01, M1-S1-T05, M1-S1-T06, M1-S2-T04, M1-S2-T10
-- Implements: ENC-13, ENC-14, ENC-15
-- Read: docs/specs/encryption/end-to-end-encryption.md section 4.4 "Opacity of the gateway"
-- Files: create `tests/opacity.test.ts`; create `scripts/demo-s2.ts`
+- Depends on: M1-S2-T04
+- Implements: CON-6, CON-7, CON-8, CON-9, CON-13, CON-14, CON-15
+- Read: docs/specs/connection/connection.md section 4.3 "Authentication after the upgrade"
+- Files: change `src/session/sessions.ts`; create `tests/session-auth.test.ts`
 - Gives: none
 - Uses:
-  - `manualClock` in `src/clock.ts`: `manualClock(startMs: number): Clock & { advance(ms: number): void }` (M1-S1-T01)
-  - `startApp` in `src/app.ts`: `startApp(env: Record<string, string | undefined>, clock?: Clock, extraRoutes?: Route[]): Promise<Outcome<App>>` (M1-S1-T05)
-  - `startTestIssuer` in `tests/issuer.ts`: `startTestIssuer(): Promise<TestIssuer>` (M1-S1-T06)
-  - `makeEnvelope` in `tests/envelope.ts`: `makeEnvelope(from: string, to: string, topic: string, deviceIds: string[]): Record<string, unknown>` (M1-S2-T10)
+  - `verifyToken` in `src/auth/tokens.ts`: `verifyToken(token: string, config: Config, keys: IssuerKeys, clock: Clock): Promise<Outcome<TokenClaims>>` (M1-S1-T07)
 
-**Goal.** The tests show that the gateway stores and sends the envelope without a change. A script shows a message from a publisher to a device.
+**Goal.** A client device sends its connection token, its device identifier and its proof of possession in the first frame. The session is then bound to the account and the device, and it receives the events of its member.
 
 **Steps**
-1. Create `tests/opacity.test.ts` with the three tests of the table. Each test uses the harness and `makeEnvelope`.
-2. Create `scripts/demo-s2.ts`. The script starts a test issuer and the app with a temporary data directory, a publish credential, an operator credential and a manual clock.
-3. It registers the device `a2-device-1` for the account `a2` with an HTTP request and the header `Authorization: Bearer <token>` of `a2`, and it opens a session for that device.
-4. It sends a publish request to `a2` with an envelope from `makeEnvelope`, and prints `message published for account a2`.
-5. It advances the clock until the session receives the `message` frame, prints `message received with sequence 1` and sends a receipt.
-6. It prints `receipt sent`, stops the app and exits with code 0.
+1. Change `src/session/sessions.ts`: the handler of the frame `authenticate` reads the fields `token`, `device_id` and `proof`. A frame without a string field `token` closes the session with `closeCodes.tokenInvalid`.
+2. The token is verified with `verifyToken` for the issuer keys and the clock. Every failure of the token closes the session with `closeCodes.tokenInvalid`.
+3. A token with a `cnf` claim needs a proof of possession for the method `GET` and the URL of `/v1/connect`, and the thumbprint of the key of the proof must be the `jkt` of the token. A missing or invalid proof closes the session with `closeCodes.tokenInvalid`.
+4. The device of `device_id` must be registered to the account of the token, and its kind must be `client`. Otherwise the session closes with `closeCodes.forbidden`.
+5. If the first frame does not arrive in `AUTH_TIMEOUT_SECONDS`, `sweep` closes the session with `closeCodes.authTimeout`. A frame of another type before the `authenticate` frame closes the session with `closeCodes.badFrame`.
+6. A successful authentication sets the member to the device, stores the claims, sets the state `open`, writes the audit event `session_opened` and answers the frame `authenticated`. That frame has the keys `session_id`, `account`, `device_id` and `heartbeat_seconds` with the values of the session.
+7. A rejected authentication writes the audit event `session_rejected` and increases the metric `sessions_rejected_total`. The metric `sessions_open` is the number of open sessions.
+8. `send` writes no frame to a session in the state `waiting`. The metric `sessions_open` increases when a session becomes open and decreases when it closes.
 
 **Tests**
 
 | Test name | File | Asserts |
 | --- | --- | --- |
-| `ENC-13: the stored envelope equals the published envelope` | `tests/opacity.test.ts` | After a publish request with `makeEnvelope`, the column `envelope` of `pending` equals `JSON.stringify` of the envelope of the request. |
-| `ENC-14: the sent envelope equals the published envelope` | same | The `envelope` value of the `message` frame equals the envelope of the request. |
-| `ENC-15: no key of the gateway decrypts the content` | same | The stored envelope does not contain `secret-marker-1`, and an attempt to decrypt the `ciphertext` with the data key of the configuration fails. |
+| `CON-6 CON-14: the first frame authenticates the session` | `tests/session-auth.test.ts` | A session that sends an `authenticate` frame with a valid token, the device `device-0001` and a valid proof receives `{"type":"authenticated","account":"a1","device_id":"device-0001","heartbeat_seconds":30}`. |
+| `CON-7: a session without a first frame closes with 4408` | same | With a manual clock, a session that sends no frame closes with code 4408 after the clock advances 5 seconds and the gateway sweeps. |
+| `CON-8: a frame before the authentication closes with 4400` | same | A session that sends `{"type":"heartbeat_ack"}` as its first frame closes with code 4400. |
+| `CON-9: a token that is absent, malformed, expired or not yet valid closes with 4401` | same | Four sessions with a frame without `token`, with the token `abc`, with an expired token and with a token whose `nbf` is in the future each close with code 4401. |
+| `CON-9: a token without a valid proof closes with 4401` | same | A session with a bound token and without a field `proof`, and a session with a proof of another key, close with code 4401. |
+| `CON-13: a device of another account closes with 4403` | same | A session with a valid token of `a1` and the device identifier of a device of `a2` closes with code 4403, and a session with an unknown device identifier closes with code 4403. |
+| `CON-15: a waiting session receives no group event` | same | A socket that does not authenticate receives no frame when the gateway sends `{"type":"event"}` to the member of another session, and that session receives the frame. |
 
 **Acceptance**
 
 ```sh
-bun test tests/opacity.test.ts
+bun test tests/session-auth.test.ts
+bun run check
+```
+
+Expected: `7 pass`, `0 fail`; exit code 0
+
+**Done when**
+- [ ] The token of a session is kept in memory only and is never written to a log.
+- [ ] The audit event of a rejected session carries the reason of the rejection as its result.
+
+### M1-S2-T06 Bind a session to a service
+
+- Size: small
+- Depends on: M1-S2-T05
+- Implements: CON-39, CON-40, CON-52
+- Read: docs/specs/connection/connection.md section 4.3 "Authentication after the upgrade"
+- Files: change `src/session/sessions.ts`; create `tests/session-service.test.ts`
+- Gives: none
+- Uses: none
+
+**Goal.** A session without a device belongs to a service, and the subject of its token must be a service. A notifier cannot open a session.
+
+**Steps**
+1. Change `src/session/sessions.ts`: an `authenticate` frame without `device_id` is the frame of a service, and the subject of its token is the identifier of the service.
+2. A subject is a service when a rule of the publish policy names it. A subject that no rule names closes the session with `closeCodes.forbidden`.
+3. An `authenticate` frame whose `device_id` names a notifier closes the session with `closeCodes.forbidden`.
+4. The member of an open session without a device is the service of the token. The `authenticated` frame of a service has the keys `session_id`, `account`, `service` and `heartbeat_seconds`.
+
+**Tests**
+
+| Test name | File | Asserts |
+| --- | --- | --- |
+| `CON-39: a session without a device for an account closes with 4403` | `tests/session-service.test.ts` | A session with a valid token of the account `a1` and without `device_id`, where no rule names `a1`, closes with code 4403. |
+| `CON-39 CON-52: a service session is bound to the service` | same | With a publish policy rule for the service `p1`, a session with a token of `p1` and without `device_id` receives `{"type":"authenticated","account":"p1","service":"p1","heartbeat_seconds":30}`. |
+| `CON-40: a notifier cannot open a session` | same | A session with a valid token of `a1` and the device identifier of a notifier of `a1` closes with code 4403. |
+
+**Acceptance**
+
+```sh
+bun test tests/session-service.test.ts
+bun run check
+```
+
+Expected: `3 pass`, `0 fail`; exit code 0
+
+**Done when**
+- [ ] The gateway reads the list of services from the publish policy and from no other source.
+- [ ] A service session has no device identifier in its record.
+
+### M1-S2-T07 Refresh the token of an open session
+
+- Size: small
+- Depends on: M1-S2-T05
+- Implements: CON-35, CON-36, CON-37
+- Read: docs/specs/connection/connection.md section 4.3 "Authentication after the upgrade"
+- Files: change `src/session/sessions.ts`; create `tests/session-token.test.ts`
+- Gives: none
+- Uses: none
+
+**Goal.** An open session closes when its connection token expires. The member sends a new `authenticate` frame before that moment, and the session continues with the new token.
+
+**Steps**
+1. Change `src/session/sessions.ts`: `sweep` closes an open session with `closeCodes.tokenInvalid` when the clock is at or after the expiry time of its claims.
+2. An `authenticate` frame on an open session for the same member with a valid token replaces the claims and answers the `authenticated` frame with the same session identifier.
+3. An `authenticate` frame on an open session with an invalid token, or for another member, closes the session with `closeCodes.tokenInvalid`.
+4. The proof of possession of the new token is verified in the same way as for the first frame.
+
+**Tests**
+
+| Test name | File | Asserts |
+| --- | --- | --- |
+| `CON-35: an open session closes with 4401 when its token expires` | `tests/session-token.test.ts` | With a manual clock, an open session closes with code 4401 after the clock advances past the expiry time of its token and the gateway sweeps. |
+| `CON-36: a new token for the same member replaces the old token` | same | An open session that sends a new `authenticate` frame for the same device with a token that expires later stays open after the clock passes the expiry time of the first token. |
+| `CON-37: an invalid token or another member closes an open session with 4401` | same | An open session that sends an `authenticate` frame with an expired token closes with code 4401, and an open session that sends an `authenticate` frame for a device of another account closes with code 4401. |
+
+**Acceptance**
+
+```sh
+bun test tests/session-token.test.ts
+bun run check
+```
+
+Expected: `3 pass`, `0 fail`; exit code 0
+
+**Done when**
+- [ ] The claims of a session are replaced only by a token of the same member.
+- [ ] The refresh writes no second audit event of an opened session.
+
+### M1-S2-T08 Close the sessions of a revoked account
+
+- Size: medium
+- Depends on: M1-S2-T05
+- Implements: CON-16, CON-17
+- Read: docs/specs/security/security-controls.md section 4.5 "Revocation of an account"
+- Files: change `src/session/sessions.ts`; change `src/auth/revocation.ts`; change `src/server.ts`; create `tests/session-revocation.test.ts`
+- Gives:
+  - `SessionReader` in `src/session/sessions.ts`: `interface SessionReader { waiting(): number; of(member: MemberRef): Session[]; all(): Session[] }`
+  - `closeAccount` in `src/session/sessions.ts`: `closeAccount(sessions: SessionReader, account: string, code: number): void`
+  - `revocationRoutes` in `src/auth/revocation.ts`: `revocationRoutes(revocations: Revocations, verifyOperator: (request: Request) => Promise<Outcome<string>>, onRevoked: (account: string) => Promise<void>): Route[]`
+- Uses: none
+
+**Goal.** A revocation closes every open session of the account immediately, and no session opens for a revoked account.
+
+**Steps**
+1. Change `src/session/sessions.ts`: `SessionReader` gets the method `all`, and the function `closeAccount` closes every open session of a device of the account. An `authenticate` frame for a subject that is revoked closes the session with `closeCodes.forbidden`.
+2. Change `src/auth/revocation.ts`: `revocationRoutes` takes a third parameter, the function `onRevoked`. The `POST` route calls it after the revocation, so the sessions of the account close before the answer.
+3. Change `src/server.ts`: it passes a function that calls `closeAccount(sessions, account, closeCodes.forbidden)`.
+4. The check of the revocation comes after the check of the token, so an invalid token of a revoked account still closes the session with `closeCodes.tokenInvalid`.
+
+**Tests**
+
+| Test name | File | Asserts |
+| --- | --- | --- |
+| `CON-16: a revocation closes every open session with 4403` | `tests/session-revocation.test.ts` | With two open sessions of the account `a1`, a signed revocation of `a1` closes both with code 4403. |
+| `CON-17: a token of a revoked account closes with 4403` | same | After the revocation of `a1`, a new session with a valid token of `a1` closes with code 4403, and a new session of `a2` opens. |
+
+**Acceptance**
+
+```sh
+bun test tests/session-revocation.test.ts
+bun run check
+```
+
+Expected: `2 pass`, `0 fail`; exit code 0
+
+**Done when**
+- [ ] A session of a service is not closed by the revocation of an account.
+- [ ] The revocation route answers after the sessions are closed.
+
+### M1-S2-T09 Remove a device and close its sessions
+
+- Size: medium
+- Depends on: M1-S2-T05
+- Implements: CON-50, PSH-7, PSH-9
+- Read: docs/specs/push/push-notifications.md section 4.1 "Device registration"; docs/specs/connection/connection.md section 4.6 "Close codes"
+- Files: change `src/devices/routes.ts`; change `src/server.ts`; create `tests/device-remove.test.ts`
+- Gives:
+  - `deviceRoutes` in `src/devices/routes.ts`: `deviceRoutes(devices: Devices, deps: AuthDeps, onRemoved: (member: MemberRef) => Promise<void>): Route[]`
+- Uses: none
+
+**Goal.** A client removes a device with a `DELETE` request, and the gateway closes the open sessions of the device immediately.
+
+**Steps**
+1. Change `src/devices/routes.ts`: `deviceRoutes` takes a third parameter, the function `onRemoved`, and gives the route `DELETE /v1/devices/{device_id}`. The route authenticates the request, removes the device of the account of the token, calls `onRemoved` and answers status 204.
+2. A removal of an unknown device gets status 404, and a removal without a valid connection token gets status 401. A device of another account is not found for the account of the token.
+3. Change `src/server.ts`: it passes a function that closes the sessions of the device with `closeCodes.forbidden` and writes the audit event `device_removed`.
+
+**Tests**
+
+| Test name | File | Asserts |
+| --- | --- | --- |
+| `PSH-7: a device is removed with DELETE` | `tests/device-remove.test.ts` | A `DELETE` request to `/v1/devices/device-0001` with a valid token gets status 204, and the device is no longer in the list of the account. |
+| `PSH-7: another method is refused` | same | A `POST` request to `/v1/devices/device-0001` gets status 405. |
+| `PSH-9: a removal of an unknown device gets 404` | same | A `DELETE` request for `device-9999` gets status 404, and a `DELETE` request for a device of another account gets status 404. |
+| `CON-50: a removal closes the sessions of the device with 4403` | same | An open session of `device-0001` closes with code 4403 when the device is removed, and a session of `device-0002` of the same account stays open. |
+
+**Acceptance**
+
+```sh
+bun test tests/device-remove.test.ts
+bun run check
+```
+
+Expected: `4 pass`, `0 fail`; exit code 0
+
+**Done when**
+- [ ] The route removes a device only through the account of the connection token.
+- [ ] The function `onRemoved` is the only place that learns about a removed device.
+
+**Out of scope.** The removal of the pending events of the device and the removal from the groups. The cards M1-S4-T08 and M1-S3-T10 have them.
+
+### M1-S2-T10 Limit the frames of a session
+
+- Size: medium
+- Depends on: M1-S2-T05
+- Implements: CON-18, CON-19, CON-22, CON-23, CON-51
+- Read: docs/specs/connection/connection.md section 4.6 "Close codes"; docs/specs/connection/connection.md section 4.7 "Backpressure"
+- Files: change `src/session/sessions.ts`; create `tests/session-limits.test.ts`
+- Gives:
+  - `sendFrame` in `src/session/sessions.ts`: `sendFrame(socket: Socket, frame: unknown, limitBytes: number): boolean`
+- Uses: none
+
+**Goal.** The gateway closes a session that exceeds a limit. The limits are the sessions of an account, the size of a frame, the frames per minute and the unsent data of the socket.
+
+**Steps**
+1. Change `src/session/sessions.ts`: a new session for an account that already has `MAX_SESSIONS_PER_ACCOUNT` open sessions closes immediately with `closeCodes.rateLimited`.
+2. A text frame whose length in bytes is above `MAX_FRAME_BYTES` closes the session with `closeCodes.tooLarge`. The runtime closes a frame above 1 MiB with code 1009 before the gateway reads it.
+3. Every frame of the member counts toward `FRAMES_PER_MINUTE` in a window of one minute, and a session that sends more closes with `closeCodes.rateLimited`. A `receipt` frame and a `heartbeat_ack` frame do not count.
+4. `sendFrame` writes the JSON text of the frame and gives false when the unsent data of the socket is above `MAX_UNSENT_BYTES`. A session whose unsent data exceeds the limit closes with `closeCodes.slow`.
+5. The audit event `rate_limited` is written for each close with code 4429.
+
+**Tests**
+
+| Test name | File | Asserts |
+| --- | --- | --- |
+| `CON-18: the third session of an account closes with 4429` | `tests/session-limits.test.ts` | With `MAX_SESSIONS_PER_ACCOUNT` set to 2, the third session of the account `a1` closes with code 4429. |
+| `CON-19: a frame above 64 KiB closes with 4413` | same | An open session that sends a text frame of 65537 bytes closes with code 4413, and a frame of 65536 bytes does not close it. |
+| `CON-22: more than 120 frames per minute closes with 4429` | same | With a manual clock, an open session that sends 121 frames in one minute closes with code 4429 at the 121st frame. |
+| `CON-51: receipts and heartbeat acknowledgements do not count` | same | With `FRAMES_PER_MINUTE` set to 2, an open session that sends a `heartbeat_ack` frame, a `receipt` frame and two `publish` frames stays open, and it closes with code 4429 at the next frame. |
+| `CON-23: unsent data above 1 MiB closes with 1013` | same | An open session that does not read receives frames until the unsent data is above 1 MiB, and then it closes with code 1013. |
+
+**Acceptance**
+
+```sh
+bun test tests/session-limits.test.ts
+bun run check
+```
+
+Expected: `5 pass`, `0 fail`; exit code 0
+
+**Done when**
+- [ ] The limit of frames counts the frames of the member and not the frames of the gateway.
+- [ ] A frame that the gateway rejects for its size is not parsed.
+
+### M1-S2-T11 Send the heartbeat and close idle sessions
+
+- Size: small
+- Depends on: M1-S2-T05
+- Implements: CON-24, CON-25, CON-26
+- Read: docs/specs/connection/connection.md section 4.5 "The heartbeat"
+- Files: change `src/session/sessions.ts`; create `tests/heartbeat.test.ts`
+- Gives: none
+- Uses: none
+
+**Goal.** The gateway proves that a session is alive with a heartbeat frame and closes a session that sends no frame.
+
+**Steps**
+1. Change `src/session/sessions.ts`: `message` sets `lastFrameAt` to the clock for every frame of the socket, in both states, and `open` sets `lastFrameAt` and `lastBeatAt` to the clock.
+2. `sweep` sends the frame `{"type":"heartbeat"}` to every open session whose `lastBeatAt` is `HEARTBEAT_SECONDS` or more old, and sets `lastBeatAt` to the clock.
+3. `sweep` closes an open session with `closeCodes.idle` when the clock is `IDLE_SECONDS` or more after `lastFrameAt`.
+4. The gateway does nothing with a `heartbeat_ack` frame other than count it as a frame of the session.
+
+**Tests**
+
+| Test name | File | Asserts |
+| --- | --- | --- |
+| `CON-24: the gateway sends a heartbeat every 30 seconds` | `tests/heartbeat.test.ts` | After the clock advances 30 seconds and the gateway sweeps, an open session receives `{"type":"heartbeat"}`. |
+| `CON-25: a session that answers the heartbeat stays open` | same | A session that answers each `heartbeat` frame with `{"type":"heartbeat_ack"}` is still open after 60 seconds of the clock and two sweeps. |
+| `CON-26: a session without frames for 45 seconds closes with 1001` | same | A session that sends no frame closes with code 1001 after the clock advances 45 seconds and the gateway sweeps. |
+
+**Acceptance**
+
+```sh
+bun test tests/heartbeat.test.ts
+bun run check
+```
+
+Expected: `3 pass`, `0 fail`; exit code 0
+
+**Done when**
+- [ ] `src/session/sessions.ts` uses no timer of the runtime for the heartbeat.
+- [ ] The heartbeat frame has no field except `type`.
+
+### M1-S2-T12 Stop the gateway and add the demonstration
+
+- Size: medium
+- Depends on: M1-S2-T09, M1-S2-T11
+- Implements: CON-28, CON-29
+- Read: docs/specs/operations/service-operations.md section 4.4 "Shutdown"; docs/specs/connection/connection.md section 4.6 "Close codes"
+- Files: change `src/shutdown.ts`; change `src/server.ts`; create `scripts/demo-s2.ts`; create `tests/shutdown.test.ts`
+- Gives:
+  - `ShutdownDeps` in `src/shutdown.ts`: `interface ShutdownDeps { health: Health; sessions: Sessions; inFlight: () => number; stopServer: () => Promise<void>; closeStore: () => Promise<void>; wait?: (ms: number) => Promise<void> }`
+  - `Gateway` in `src/server.ts`: `interface Gateway { url: string; port: number; clock: Clock; store: Store; router: Router; metrics: Metrics; health: Health; revocations: Revocations; devices: Devices; sessions: Sessions; auth: AuthDeps; sweep(): void; beginShutdown(): void; stop(): Promise<void> }`
+- Uses: none
+
+**Goal.** The gateway stops accepting sessions before it closes the open ones, and a script shows a session from its opening to the idle close.
+
+**Steps**
+1. Change `src/shutdown.ts`: `ShutdownDeps` gets the field `sessions`. The returned function sets the state `stopping`, closes every session with `closeCodes.restart`, waits for the requests in flight, stops the listener and closes the store.
+2. Change `src/server.ts`: `beginShutdown` sets the state `stopping` and closes every session, and `stop` runs the whole shutdown function. The fetch handler answers status 503 for an upgrade request when the state is not `ready`.
+3. Create `scripts/demo-s2.ts`. The script starts a test gateway, registers the device `demo-device-1` for the account `a1` and opens a session for it.
+4. The script prints `session opened for account a1`, advances the clock until the first heartbeat arrives, prints `heartbeat received`, sends no frame, prints `session closed with code 1001` when the session closes, and stops the gateway.
+
+**Tests**
+
+| Test name | File | Asserts |
+| --- | --- | --- |
+| `CON-28: a shutdown closes every session with 1012` | `tests/shutdown.test.ts` | An open session closes with code 1012 when `beginShutdown()` is called. |
+| `CON-29: a shutdown refuses a new session` | same | After `beginShutdown()`, an upgrade request to `/v1/connect` gets status 503. |
+
+**Acceptance**
+
+```sh
+bun test tests/shutdown.test.ts
 bun run scripts/demo-s2.ts
 bun run check
 ```
 
-Expected: `3 pass`, `0 fail`; `receipt sent`; exit code 0.
+Expected: `2 pass`, `0 fail`; `session closed with code 1001`; exit code 0
 
 **Done when**
+- [ ] `src/shutdown.ts` names no route.
 - [ ] `scripts/demo-s2.ts` writes no token and no secret.
-- [ ] No source file of `src/` imports `tests/envelope.ts`.
 
 ## Carried
 
@@ -619,26 +580,28 @@ None.
 
 ## Not by test
 
-None.
+| Requirement | How it is verified |
+| --- | --- |
+| CON-38 | A person opens a session with the header `Sec-WebSocket-Extensions: permessage-deflate` and reads the answer of the handshake. The answer has no `Sec-WebSocket-Extensions` header. |
 
 ## Sprint check
 
 ```sh
 bun run check
-bun test tests/device-keys.test.ts tests/topics.test.ts tests/queue.test.ts tests/publish.test.ts tests/idempotency.test.ts tests/delivery.test.ts tests/receipts.test.ts tests/publish-frame.test.ts tests/publish-limits.test.ts tests/envelope-checks.test.ts tests/opacity.test.ts
+bun test tests/devices.test.ts tests/device-token.test.ts tests/upgrade.test.ts tests/sessions.test.ts tests/session-auth.test.ts tests/session-service.test.ts tests/session-token.test.ts tests/session-revocation.test.ts tests/device-remove.test.ts tests/session-limits.test.ts tests/heartbeat.test.ts tests/shutdown.test.ts
 ```
 
-Expected: exit code 0; `0 fail`.
+Expected: exit code 0; `0 fail`
 
 ## Demonstration
 
-A person runs the script of the sprint and watches a message go from a publisher to a device.
+A person runs the script of the sprint and watches a session from its opening to the idle close.
 
 ```sh
 bun run scripts/demo-s2.ts
 ```
 
-Expected: `message published for account a2`, `message received with sequence 1` and `receipt sent`.
+Expected: `session opened for account a1`, `heartbeat received` and `session closed with code 1001`
 
 ## Skills
 
@@ -647,14 +610,15 @@ Sprint list: none
 
 | Task | Skills | Why |
 | --- | --- | --- |
-| M1-S2-T01 | none | The token encryption uses the built-in cryptography of the runtime. |
-| M1-S2-T02 | none | The topic settings are a plain module over the store. |
-| M1-S2-T03 | none | The queue is a plain module over the store. |
-| M1-S2-T04 | none | The publish pipeline is a plain module over the queue and the settings. |
-| M1-S2-T05 | none | The idempotency store is a plain module over the store. |
-| M1-S2-T06 | none | The delivery is a plain module over the queue and the session registry. |
-| M1-S2-T07 | none | The receipts and the push requests extend the delivery and the publisher. |
-| M1-S2-T08 | none | The publish frame extends the session registry. |
-| M1-S2-T09 | none | The rate limit is a plain module with counters of the clock. |
-| M1-S2-T10 | none | The envelope check is a plain function over the parsed envelope. |
-| M1-S2-T11 | none | The opacity tests and the demonstration script need no skill. |
+| M1-S2-T01 | none | The device registry is a plain module over the store. |
+| M1-S2-T02 | none | The encryption of the token uses the built-in cryptography of the runtime. |
+| M1-S2-T03 | none | The upgrade check is a plain function over a request. |
+| M1-S2-T04 | none | The session registry is a plain module over the socket handlers. |
+| M1-S2-T05 | none | The authentication uses the token check and the proof check of the first sprint. |
+| M1-S2-T06 | none | The service session is a branch of the authentication. |
+| M1-S2-T07 | none | The token refresh is a branch of the authentication. |
+| M1-S2-T08 | none | The revocation closes the sessions of an account through one function. |
+| M1-S2-T09 | none | The removal of a device is a route and one function of the sessions. |
+| M1-S2-T10 | none | The limits extend the session registry and the limit module. |
+| M1-S2-T11 | none | The heartbeat extends the sweep of the session registry. |
+| M1-S2-T12 | none | The shutdown and the demonstration script need no skill. |

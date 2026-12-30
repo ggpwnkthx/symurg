@@ -1,18 +1,18 @@
-# M1-S3 History and push notifications
+# M1-S3 Key packages and groups
 
 Milestone: M1 gateway
 Sprint: M1-S3
 Depends on: M1-S2
-Requirements: ENC 16-25; PSH 10-22, 24-39, 41-44; OPS 7-8; SEC 9, 17
-Specifications: docs/specs/encryption/end-to-end-encryption.md, docs/specs/push/push-notifications.md, docs/specs/operations/service-operations.md, docs/specs/security/security-controls.md
+Requirements: ENC 2-6, 26-65, 67-73, 78-85, 89-90
+Specifications: docs/specs/encryption/end-to-end-encryption.md
 Tasks: 11
-New dependencies: web-push (Web Push encryption and VAPID signing), @types/web-push (type declarations for web-push)
+New dependencies: ts-mls (MLS messages), @hpke/core (peer dependency of ts-mls), @noble/curves (peer dependency of ts-mls), @noble/hashes (peer dependency of ts-mls), @noble/ciphers (peer dependency of ts-mls)
 
 ## Goal
 
-A topic with history keeps its messages for the devices that register later.
-A device of the account hands the keys to a new device.
-The gateway sends push notifications through the adapters of APNs, FCM and Web Push.
+A member publishes key packages, and the gateway checks each one, keeps a pool and serves the directory.
+A member creates a group, and a commit adds a member, removes a member or changes a key.
+The events of a group reach every member in their order, and a script shows a group from its creation to its replacement.
 
 ## Prerequisites
 
@@ -23,597 +23,555 @@ bun install
 bun run check
 ```
 
-Expected: exit code 0; exit code 0.
+Expected: exit code 0; exit code 0
 
 ## Deliveries
 
-- D1: A device that registers later reads the history of a topic and receives a wrapped key from another device (M1-S3-T01, M1-S3-T02)
-- D2: The gateway sends a push notification through the adapter of the platform of the device, with the `web-push` package for Web Push (M1-S3-T03, M1-S3-T04, M1-S3-T05, M1-S3-T06, M1-S3-T06b, M1-S3-T06c)
-- D3: A failed push notification is tried again, and an invalid device token is removed (M1-S3-T07)
-- D4: The metrics path answers, the audit events are complete, and the demonstration script shows a push notification (M1-S3-T08, M1-S3-T09)
+- D1: A member publishes key packages, and the gateway checks each one and keeps a pool (M1-S3-T01, M1-S3-T02)
+- D2: The key package directory answers for the devices of an account and for a service (M1-S3-T03)
+- D3: A member creates a group, and a commit adds and removes members (M1-S3-T04, M1-S3-T05, M1-S3-T06, M1-S3-T07, M1-S3-T08)
+- D4: The events of a group reach each member in their order, and a barrier waits for the receipts (M1-S3-T09)
+- D5: The gateway tells the members the pending changes, and a broken group is replaced (M1-S3-T10, M1-S3-T11)
 
 ## Tasks
 
-### M1-S3-T01 Keep the history copies of a topic
+### M1-S3-T01 Check a key package
 
 - Size: medium
-- Depends on: M1-S1-T04, M1-S1-T05, M1-S1-T06, M1-S1-T07, M1-S2-T01, M1-S2-T02, M1-S2-T09
-- Implements: ENC-16, ENC-17, ENC-18, ENC-19, ENC-20
-- Read: docs/specs/encryption/end-to-end-encryption.md section 4.5 "History copies and key handover"
-- Files: create `src/messaging/history.ts`; create `src/messaging/history-routes.ts`; change `src/messaging/publish.ts`; change `src/devices/registry.ts`; change `src/app.ts`; create `tests/history.test.ts`
+- Depends on: none
+- Implements: ENC-27, ENC-28, ENC-29, ENC-30, ENC-31, ENC-32, ENC-33
+- Read: docs/specs/encryption/end-to-end-encryption.md section 4.3 "Key packages and credentials"
+- Files: create `src/mls/codec.ts`; create `src/mls/key-packages.ts`; create `tests/mls-client.ts`; create `tests/key-packages.test.ts`
 - Gives:
-  - `HistoryCopy` in `src/messaging/history.ts`: `interface HistoryCopy { messageId: string; sender: string; topic: string; sequence: number; envelope: string; expiresAt: number }`
-  - `History` in `src/messaging/history.ts`: `interface History { add(copy: HistoryCopy): void; removeExpired(now: number): void; read(account: string, topic: string, after: number, limit: number): HistoryCopy[]; count(): number }`
-  - `createHistory` in `src/messaging/history.ts`: `createHistory(store: Store): History`
-  - `historyRoutes` in `src/messaging/history-routes.ts`: `historyRoutes(history: History, verifier: TokenVerifier): Route[]`
-  - `readDevice` in `src/devices/registry.ts`: `readDevice(store: Store, dataKey: CryptoKey, account: string, deviceId: string): Promise<Outcome<{ platform: string; token: string }>>`
-  - `PublisherDeps` in `src/messaging/publish.ts`: `interface PublisherDeps { queue: Queue; topics: TopicSettingsStore; devices: DeviceRegistry; idempotency: IdempotencyStore; sessions: Sessions; pushRequests: PushRequests; limiter: MessageLimiter; history: History; clock: Clock; logger: Logger }`
-- Uses:
-  - `failure` in `src/result.ts`: `failure(reason: string, message: string): Failure` (M1-S1-T01)
-  - `Store` in `src/store/store.ts`: `interface Store { run(sql: string, params?: unknown[]): void; get<T>(sql: string, params?: unknown[]): T | null; all<T>(sql: string, params?: unknown[]): T[]; close(): void }` (M1-S1-T04)
-  - `Route` in `src/http/router.ts`: `interface Route { method: string; path: string; handler: (req: Request, params: Params, address: string) => Promise<Response> }` (M1-S1-T05)
-  - `jsonResponse` in `src/http/respond.ts`: `jsonResponse(status: number, body: unknown, headers?: Record<string, string>): Response` (M1-S1-T05)
-  - `TokenVerifier` in `src/auth/tokens.ts`: `interface TokenVerifier { verify(token: string): Promise<Outcome<Claims>> }` (M1-S1-T06)
-  - `readBearerToken` in `src/auth/routes.ts`: `readBearerToken(req: Request): string | null` (M1-S1-T07)
-  - `decryptToken` in `src/devices/crypto.ts`: `decryptToken(key: CryptoKey, stored: string): Promise<Outcome<string>>` (M1-S2-T01)
+  - `decodeKeyPackage` in `src/mls/codec.ts`: `decodeKeyPackage(bytes: Uint8Array): Outcome<KeyPackage>`
+  - `keyPackageRef` in `src/mls/codec.ts`: `keyPackageRef(pkg: KeyPackage): Promise<string>`
+  - `verifyKeyPackageSignature` in `src/mls/codec.ts`: `verifyKeyPackageSignature(pkg: KeyPackage): Promise<boolean>`
+  - `leafThumbprint` in `src/mls/codec.ts`: `leafThumbprint(pkg: KeyPackage): Promise<string>`
+  - `credentialToken` in `src/mls/codec.ts`: `credentialToken(pkg: KeyPackage): string | null`
+  - `decodeMessage` in `src/mls/codec.ts`: `decodeMessage(bytes: Uint8Array): Outcome<MlsMessage>`
+  - `CheckedKeyPackage` in `src/mls/key-packages.ts`: `interface CheckedKeyPackage { ref: string; signatureKey: string; notAfter: number; token: string }`
+  - `checkKeyPackage` in `src/mls/key-packages.ts`: `checkKeyPackage(bytes: Uint8Array, member: MemberRef, claims: TokenClaims, token: string, config: Config, clock: Clock, ownerOf: (signatureKey: string) => Promise<MemberRef | null>): Promise<Outcome<CheckedKeyPackage>>`
+  - `TestMember` in `tests/mls-client.ts`: `interface TestMember { key: TestKey; keyPackage(token: string, days?: number): Promise<Uint8Array>; group(groupId: Uint8Array): Promise<TestGroup> }`
+  - `TestGroup` in `tests/mls-client.ts`: `interface TestGroup { create(): Promise<void>; commit(proposals: TestProposal[]): Promise<TestCommit>; message(text: string): Promise<Uint8Array>; join(welcome: Uint8Array): Promise<void>; process(message: Uint8Array): Promise<string | null> }`
+  - `createTestMember` in `tests/mls-client.ts`: `createTestMember(): Promise<TestMember>`
+- Uses: none
 
-**Goal.** A topic with history keeps a copy of each message. A device of the account reads the copies through the history path.
+**Goal.** The gateway decodes a key package, verifies its signature and checks that its leaf belongs to the member that presents it. A key package that fails a check is refused with its reason.
 
 **Steps**
-1. Create `src/messaging/history.ts` with `HistoryCopy`, `History` and `createHistory`. `add` writes the copy into `history` with `insert or replace`. A copy holds no display text.
-2. `removeExpired(now)` deletes the copies with `expires_at` below `now`. `count()` gives the number of copies.
-3. `read(account, topic, after, limit)` gives the copies of the account and the topic with a sequence above `after`, in the order of the sequence, at most `limit` copies.
-4. Create `src/messaging/history-routes.ts` with `historyRoutes`. The route is `GET /v1/history` with the query parameters `topic`, `after` and `limit`.
-5. The route reads the connection token with `readBearerToken(req)` and verifies it with the verifier. A token that is null or not valid gets status 401 with `{"error":"unauthorized"}`. It reads the history of the account of the token, and no parameter names an account.
-6. The answer is status 200 with the key `messages` and the list of copies. Each copy has the keys `id`, `from`, `topic`, `sequence`, `envelope` and `expires_at`. A `limit` above 100 is cut to 100.
-7. Change `src/messaging/publish.ts`: `PublisherDeps` gets `history`, and `submit` adds a history copy when `topics.get(to, topic).history` is true. Change `src/app.ts`: pass the history, add the route, and call `history.removeExpired` in the sweep.
-8. Change `src/devices/registry.ts`: add `readDevice`. It reads the row of the device, decrypts its token with `decryptToken` and gives the platform and the token, or `failure("not_found", "The device is not registered.")`.
+1. Create `src/mls/codec.ts` with `decodeKeyPackage`, `keyPackageRef`, `verifyKeyPackageSignature`, `leafThumbprint`, `credentialToken` and `decodeMessage`. The decoders are `keyPackageDecoder` and `mlsMessageDecoder` of `ts-mls`. A decode error gives `failure("decode", "The key package cannot be decoded.")` or `failure("decode", "The message cannot be decoded.")`.
+2. `keyPackageRef` gives the base64url of the reference that `makeKeyPackageRef` computes with the hash of the cipher suite. `leafThumbprint` gives the RFC 7638 thumbprint of the Ed25519 public key of the leaf, and `credentialToken` gives the token of a basic credential or null.
+3. `verifyKeyPackageSignature` encodes the fields of the key package without its signature with `keyPackageEncoder`, and verifies the signature over the label `MLS 1.0 KeyPackageTBS` and those bytes with the signature key of the leaf.
+4. Create `src/mls/key-packages.ts` with `CheckedKeyPackage` and `checkKeyPackage`. The function decodes the key package and verifies its signature: `failure("signature", "The signature of the key package is not valid.")`.
+5. The protocol version must be `mls10`, the cipher suite must be `MLS_CIPHER_SUITE`, the lifetime must end at most 30 days after its start and must not have ended. The failures are `failure("suite", "The protocol version or the cipher suite of the key package is not the configured one.")` and `failure("lifetime", "The lifetime of the key package is not valid.")`.
+6. The credential must be the connection token of the request, and the `cnf.jkt` claim of that token must be the thumbprint of the signature key of the leaf. The failures are `failure("credential", "The credential of the key package is not the connection token of the request.")` and `failure("binding", "The connection token is not bound to the signature key of the leaf.")`.
+7. The signature key must not be registered to another member, and the init key must differ from the encryption key of the leaf. The failures are `failure("key", "The signature key is already registered to another member.")` and `failure("init_key", "The init key of the key package equals the encryption key of its leaf.")`.
+8. Create `tests/mls-client.ts` with `TestMember`, `TestGroup` and `createTestMember`. The client uses `ts-mls` with the cipher suite 1, puts the connection token into the basic credential of the leaf, and sends each commit as a public message.
 
 **Tests**
 
 | Test name | File | Asserts |
 | --- | --- | --- |
-| `ENC-16: a topic with history keeps a copy` | `tests/history.test.ts` | With history on for `alerts` of `a1`, a publish on `alerts` gives one copy in `history`, and a publish on `chat` gives none. |
-| `ENC-17: an expired copy is removed` | same | A copy with `expires_at` 1000 is gone after `removeExpired(2000)`. |
-| `ENC-18: the history holds only the account of the token` | same | A `GET` request to `/v1/history?topic=alerts` with `Authorization: Bearer <token>` of `a2` gives the list `[]` when only `a1` has copies. |
-| `ENC-19: the history needs a token` | same | A `GET` request to `/v1/history` without an `Authorization` header gets status 401. |
-| `ENC-20: at most 100 copies are returned in sequence order` | same | With 150 copies on `alerts`, a `GET` request to `/v1/history?topic=alerts` with `Authorization: Bearer <token>` gives 100 copies with the sequences 1 to 100, and the request with `after=100` gives the sequences 101 to 150. |
+| `ENC-27: a valid key package gives its reference and its key` | `tests/key-packages.test.ts` | A valid key package gives a reference of 32 bytes in base64url and the thumbprint of the signature key of its leaf. |
+| `ENC-27: a key package with a changed signature is refused` | same | A key package whose last byte of the signature was changed gives the reason `signature`. |
+| `ENC-28: another cipher suite is refused` | same | A key package built with the cipher suite 2 gives the reason `suite`. |
+| `ENC-29: a lifetime above 30 days is refused` | same | A key package whose lifetime ends 31 days after its start gives the reason `lifetime`. |
+| `ENC-30: a credential that is not the token of the request is refused` | same | A key package whose credential is another token gives the reason `credential`. |
+| `ENC-31: a token without the thumbprint of the leaf key is refused` | same | A key package of a member whose token is bound to another key gives the reason `binding`, and a token without a `cnf` claim gives the reason `binding`. |
+| `ENC-32: a signature key of another member is refused` | same | A key package whose signature key is registered to another member gives the reason `key`. |
+| `ENC-33: an init key that equals the encryption key is refused` | same | A key package whose init key equals the encryption key of its leaf gives the reason `init_key`. |
 
 **Acceptance**
 
 ```sh
-bun test tests/history.test.ts
+bun test tests/key-packages.test.ts
 bun run check
 ```
 
-Expected: `5 pass`, `0 fail`; exit code 0.
+Expected: `8 pass`, `0 fail`; exit code 0
 
 **Done when**
-- [ ] `src/messaging/history.ts` stores no display text.
-- [ ] The history route reads no account from the request.
+- [ ] `src/mls/codec.ts` is the only module that imports the MLS package.
+- [ ] The gateway keeps no private key and no init key of a key package.
 
-### M1-S3-T02 Hand a wrapped key to a new device
+### M1-S3-T02 Keep the pool of key packages
 
 - Size: medium
-- Depends on: M1-S1-T07, M1-S2-T01, M1-S3-T01
-- Implements: ENC-21, ENC-22, ENC-23, ENC-24, ENC-25
-- Read: docs/specs/encryption/end-to-end-encryption.md section 4.5 "History copies and key handover"
-- Files: change `src/messaging/history.ts`; change `src/messaging/history-routes.ts`; create `tests/key-handover.test.ts`
+- Depends on: M1-S3-T01
+- Implements: ENC-26, ENC-34, ENC-35, ENC-36, ENC-37, ENC-38, ENC-39
+- Read: docs/specs/encryption/end-to-end-encryption.md section 4.3 "Key packages and credentials"; docs/specs/encryption/end-to-end-encryption.md section 4.4 "Commits"
+- Files: change `src/mls/key-packages.ts`; create `src/mls/routes.ts`; change `src/devices/routes.ts`; change `src/server.ts`; create `tests/key-package-pool.test.ts`
 - Gives:
-  - `History` in `src/messaging/history.ts`: `interface History { add(copy: HistoryCopy): void; removeExpired(now: number): void; read(account: string, topic: string, after: number, limit: number): HistoryCopy[]; addKey(messageId: string, deviceId: string, enc: string, wrappedKey: string): Outcome<true>; count(): number }`
+  - `StoredKeyPackage` in `src/mls/key-packages.ts`: `interface StoredKeyPackage { ref: string; member: MemberRef; bytes: string; signatureKey: string; state: "available" | "taken" | "used"; takenBy: MemberRef | null; groupId: string | null; notAfter: number }`
+  - `KeyPackagePool` in `src/mls/key-packages.ts`: `interface KeyPackagePool { add(member: MemberRef, checked: CheckedKeyPackage, bytes: Uint8Array): Promise<Outcome<void>>; sweep(): Promise<void>; ownerOf(signatureKey: string): Promise<MemberRef | null> }`
+  - `KeyPackageDirectory` in `src/mls/key-packages.ts`: `interface KeyPackageDirectory { take(owner: MemberRef, requester: MemberRef, count: number): Promise<Uint8Array[]>; markUsed(ref: string, groupId: string, committer: MemberRef): Promise<boolean>; get(ref: string): Promise<StoredKeyPackage | undefined> }`
+  - `KeyPackages` in `src/mls/key-packages.ts`: `interface KeyPackages extends KeyPackagePool, KeyPackageDirectory { available(member: MemberRef): Promise<StoredKeyPackage[]> }`
+  - `createKeyPackages` in `src/mls/key-packages.ts`: `createKeyPackages(store: Store, config: Config, clock: Clock): KeyPackages`
+  - `keyPackageRoutes` in `src/mls/routes.ts`: `keyPackageRoutes(keyPackages: KeyPackages, deps: AuthDeps, config: Config, clock: Clock, limits: RateLimiter): Route[]`
+  - `DeviceChecks` in `src/devices/routes.ts`: `interface DeviceChecks { subscription(value: unknown): Outcome<unknown>; endpoint(endpoint: string): Promise<Outcome<void>> }`
+  - `deviceRoutes` in `src/devices/routes.ts`: `deviceRoutes(devices: Devices, deps: AuthDeps, keyPackages: KeyPackages, checks: DeviceChecks, onRemoved: (member: MemberRef) => Promise<void>): Route[]`
 - Uses:
-  - `failure` in `src/result.ts`: `failure(reason: string, message: string): Failure` (M1-S1-T01)
-  - `success` in `src/result.ts`: `success<T>(value: T): Success<T>` (M1-S1-T01)
-  - `Route` in `src/http/router.ts`: `interface Route { method: string; path: string; handler: (req: Request, params: Params, address: string) => Promise<Response> }` (M1-S1-T05)
-  - `jsonResponse` in `src/http/respond.ts`: `jsonResponse(status: number, body: unknown, headers?: Record<string, string>): Response` (M1-S1-T05)
-  - `readJsonBody` in `src/http/respond.ts`: `readJsonBody(req: Request, limitBytes: number): Promise<Outcome<unknown>>` (M1-S1-T05)
-  - `TokenVerifier` in `src/auth/tokens.ts`: `interface TokenVerifier { verify(token: string): Promise<Outcome<Claims>> }` (M1-S1-T06)
-  - `readBearerToken` in `src/auth/routes.ts`: `readBearerToken(req: Request): string | null` (M1-S1-T07)
-  - `DeviceRegistry` in `src/devices/registry.ts`: `interface DeviceRegistry { register(account: string, input: DeviceInput, address: string): Promise<Outcome<"created" | "updated">>; remove(account: string, deviceId: string): boolean; isRegistered(account: string, deviceId: string): boolean; keysOf(account: string): DeviceKey[] }` (M1-S2-T01)
+  - `checkKeyPackage` in `src/mls/key-packages.ts`: `checkKeyPackage(bytes: Uint8Array, member: MemberRef, claims: TokenClaims, token: string, config: Config, clock: Clock, ownerOf: (signatureKey: string) => Promise<MemberRef | null>): Promise<Outcome<CheckedKeyPackage>>` (M1-S3-T01)
 
-**Goal.** A device of an account adds a wrapped key for another device of the same account to a history copy. The new device can then decrypt the copy.
+**Goal.** Each member has a pool of five available key packages. The gateway gives a key package to one member only, and a commit can use only a key package that its committer has taken.
 
 **Steps**
-1. Change `src/messaging/history.ts`: `History` gets `addKey(messageId, deviceId, enc, wrappedKey)`. It reads the envelope of the copy, parses it and looks for a recipient entry with the device identifier.
-2. An entry that is already there gives `failure("conflict", "The device already has a key for this message.")`. A copy that does not exist gives `failure("not_found", "The message is not in the history.")`.
-3. Otherwise `addKey` appends the entry to the recipients of the envelope and writes the envelope back with `JSON.stringify`. The `enc` value must be 32 bytes and the `wrapped_key` value 48 bytes in base64url, otherwise the result is `failure("bad_request", "The wrapped key is not valid.")`.
-4. Change `src/messaging/history-routes.ts`: add `POST /v1/history/:message_id/keys`. It reads the connection token with `readBearerToken(req)` and verifies it with the verifier, where a token that is null is not valid. It reads the body with `readJsonBody(req, 131072)` and takes the keys `device_id`, `enc` and `wrapped_key`.
-5. The device of the body must be registered to the account of the token, otherwise the answer is status 403 with `{"error":"forbidden"}`. A copy of another account gives the same status 403.
-6. The answers are status 201 with `{"added":true}`, and status 409, 404 and 400 for the other results of `addKey`.
+1. Change `src/mls/key-packages.ts`: add `StoredKeyPackage`, `KeyPackagePool`, `KeyPackageDirectory`, `KeyPackages` and `createKeyPackages`. The records are in the collection `key_packages` with the reference of the key package as key.
+2. `add` refuses a member that already has `KEY_PACKAGES_PER_MEMBER` key packages in the state `available`: `failure("pool", "The member already has the maximum number of available key packages.")`. It refuses a key package whose lifetime has ended: `failure("lifetime", "The lifetime of the key package has ended.")`.
+3. `take` gives up to `count` key packages in the state `available` of the owner, sets their state to `taken` and sets `takenBy` to the requester. `markUsed` changes a key package from `taken` to `used` when the committer is the member that took it, and gives false otherwise.
+4. `add` refuses a signature key that `ownerOf` gives to another member: `failure("key", "The signature key is already registered to another member.")`. `sweep` removes the available key packages whose lifetime has ended, and `available` lists the available key packages of a member.
+5. Create `src/mls/routes.ts` with `keyPackageRoutes`. The route `POST /v1/services/{service}/key-packages` authenticates the request, checks that the subject of the token is the service of the path, checks each key package with `checkKeyPackage` and adds it to the pool. It answers status 201 with the number of key packages.
+6. The route answers status 403 for a token of another subject, status 400 for an invalid key package, status 409 for a full pool and status 429 for more than `KEY_PACKAGE_REQUESTS_PER_MINUTE` requests per minute.
+7. Change `src/devices/routes.ts`: `deviceRoutes` takes the key packages and the checks of a device. A registration with `key_packages` checks each key package with `checkKeyPackage` for the member of the device and adds it to the pool, and an invalid key package gives status 400.
+8. Change `src/server.ts`: it creates the key packages and adds their routes.
 
 **Tests**
 
 | Test name | File | Asserts |
 | --- | --- | --- |
-| `ENC-21: a wrapped key is added to a history copy` | `tests/key-handover.test.ts` | After a `POST` request to `/v1/history/m1/keys` with `Authorization: Bearer <token>` for the device `d3`, the copy `m1` has a recipient entry for `d3` in its envelope. |
-| `ENC-22: a key for a copy of another account gets 403` | same | A `POST` request for the copy of `a1` with `Authorization: Bearer <token>` of `a2` gets status 403. |
-| `ENC-23: a key for a device of another account gets 403` | same | A `POST` request with `Authorization: Bearer <token>` of `a1` for the device `d9` of `a2` gets status 403. |
-| `ENC-24: a second key for the same device gets 409` | same | A second `POST` request for `m1` and `d3` with `Authorization: Bearer <token>` gets status 409, and the copy has one entry for `d3`. |
-| `ENC-25: a key for an unknown message gets 404` | same | A `POST` request to `/v1/history/00000000-0000-0000-0000-000000000000/keys` with `Authorization: Bearer <token>` gets status 404. |
+| `ENC-26: a service posts its key packages to its own path` | `tests/key-package-pool.test.ts` | A `POST` request to `/v1/services/p1/key-packages` with a valid key package gets status 201, and the same request to `/v1/services/p2/key-packages` gets status 403. |
+| `ENC-34: the sixth available key package is refused` | same | After five key packages of a member, a sixth gets status 409, and the member still has five available key packages. |
+| `ENC-35: a key package that is given to a member is taken` | same | After `take` for a requester, the state of the key package is `taken`, its `takenBy` is the requester, and the member has four available key packages. |
+| `ENC-36: a key package that the committer has not taken cannot be used` | same | `markUsed` gives false for a key package in the state `available` and for a key package that another member took. |
+| `ENC-37: a commit changes the key package to used` | same | `markUsed` with the member that took it changes the state to `used` and sets the group identifier, and the key package is no longer available. |
+| `ENC-38: the 61st request in a minute gets 429` | same | With a manual clock, 60 requests for key packages in one minute are accepted and the next one gets status 429. |
+| `ENC-39: a key package whose lifetime has ended is refused` | same | A key package whose lifetime ended one second ago gets status 400. |
 
 **Acceptance**
 
 ```sh
-bun test tests/key-handover.test.ts
+bun test tests/key-package-pool.test.ts
 bun run check
 ```
 
-Expected: `5 pass`, `0 fail`; exit code 0.
+Expected: `7 pass`, `0 fail`; exit code 0
 
 **Done when**
-- [ ] `addKey` changes no other field of the envelope.
-- [ ] The key route checks the account before it reads the copy.
+- [ ] A key package in the state `used` stays in the store and is never given again.
+- [ ] The route of the service writes no audit event and no log line with the bytes of a key package.
 
-### M1-S3-T03 Build the push payload and send it
-
-- Size: medium
-- Depends on: M1-S1-T04, M1-S2-T07, M1-S2-T09, M1-S3-T01
-- Implements: PSH-10, PSH-11, PSH-12, PSH-13, PSH-24, PSH-25, PSH-26, PSH-27
-- Read: docs/specs/push/push-notifications.md section 4.4 "The push payload"; docs/specs/push/push-notifications.md section 4.7 "Collapse"
-- Files: create `src/push/payload.ts`; create `src/push/service.ts`; change `src/messaging/publish.ts`; change `src/app.ts`; create `tests/push-service.test.ts`
-- Gives:
-  - `PushPayload` in `src/push/payload.ts`: `interface PushPayload { messageId: string; topic: string; sequence: number; text: string }`
-  - `buildPayload` in `src/push/payload.ts`: `buildPayload(message: QueuedMessage, genericText: string): PushPayload`
-  - `PushResult` in `src/push/service.ts`: `type PushResult = { result: "sent" } | { result: "rejected"; reason: string; retryAfter: number | null } | { result: "unknown" }`
-  - `PushAdapter` in `src/push/service.ts`: `interface PushAdapter { platform: string; send(deviceToken: string, payload: PushPayload, expiresAt: number): Promise<PushResult> }`
-  - `PushServiceDeps` in `src/push/service.ts`: `interface PushServiceDeps { store: Store; dataKey: CryptoKey; clock: Clock; adapters: PushAdapter[]; pushRequests: PushRequests; logger: Logger }`
-  - `PushService` in `src/push/service.ts`: `interface PushService { drain(): Promise<void>; sweep(): void }`
-  - `createPushService` in `src/push/service.ts`: `createPushService(deps: PushServiceDeps): PushService`
-- Uses:
-  - `unknown` in `src/result.ts`: `unknown(cause: string, message: string): Unknown` (M1-S1-T01)
-  - `failure` in `src/result.ts`: `failure(reason: string, message: string): Failure` (M1-S1-T01)
-  - `Store` in `src/store/store.ts`: `interface Store { run(sql: string, params?: unknown[]): void; get<T>(sql: string, params?: unknown[]): T | null; all<T>(sql: string, params?: unknown[]): T[]; close(): void }` (M1-S1-T04)
-  - `QueuedMessage` in `src/messaging/queue.ts`: `interface QueuedMessage { messageId: string; deviceId: string; sender: string; account: string; topic: string; sequence: number; envelope: string; displayText: string | null; expiresAt: number }` (M1-S2-T03)
-  - `PushRequests` in `src/messaging/push-requests.ts`: `interface PushRequests { request(deviceId: string, message: QueuedMessage): void; take(now: number): PushRequest[] }` (M1-S2-T07)
-  - `readDevice` in `src/devices/registry.ts`: `readDevice(store: Store, dataKey: CryptoKey, account: string, deviceId: string): Promise<Outcome<{ platform: string; token: string }>>` (M1-S3-T01)
-
-**Goal.** The gateway builds the push payload of a message. It sends one push notification for the newest message of each device and topic.
-
-**Steps**
-1. Create `src/push/payload.ts` with `PushPayload` and `buildPayload`. The payload has the message identifier, the topic, the sequence number and the text: the display text of the message, or `genericText` when the message has none.
-2. Create `src/push/service.ts` with `PushResult`, `PushAdapter`, `PushServiceDeps`, `PushService` and `createPushService`. An adapter has a platform and a `send` function that takes the device token, the payload and the expiry time.
-3. `drain` takes the requests with `pushRequests.take(clock.now())` and groups them by device identifier and topic. For each group it keeps the newest message, the one with the highest sequence number, and drops the other requests.
-4. For each device, `drain` calls `readDevice` for the account and the device. A device that is not registered is skipped. It builds the payload and calls the adapter of the platform with the token and the expiry time.
-5. A platform without an adapter writes a line with the event `push_no_adapter` and sends nothing.
-6. The result `sent` writes nothing. The results `rejected` and `unknown` write a row into `push_attempts` with the device, the message, the platform, the attempt 1 and the state.
-7. `sweep` calls `drain`. Change `src/messaging/publish.ts`: `submit` rejects a display text above 128 characters with `failure("bad_request", "The message is not valid.")`.
-8. Change `src/app.ts`: create the push service with an empty adapter list, and call `service.sweep()` in the sweep of the app.
-
-**Tests**
-
-| Test name | File | Asserts |
-| --- | --- | --- |
-| `PSH-10: the adapter of the platform sends the notification` | `tests/push-service.test.ts` | With a fake adapter for `fcm` and a fake adapter for `apns`, a request for a device of the platform `fcm` gives one call of the FCM adapter and no call of the APNs adapter. |
-| `PSH-11: the payload has the identifier, the topic, the sequence and the text` | same | The payload of the call has the message identifier `m1`, the topic `alerts`, the sequence number 1 and a text. |
-| `PSH-12: the payload has no envelope` | same | The payload of the call does not contain `envelope-marker-1` and has no key `envelope`. |
-| `PSH-13: only the newest message of a topic gives a notification` | same | With three requests for the same device and topic with the sequences 1, 2 and 3, the adapter receives one call with the sequence 3. |
-| `PSH-24: the display text of the message is used` | same | A message with the display text `display-marker-3` gives a payload whose text is `display-marker-3`. |
-| `PSH-25: a message without a display text gets the generic text` | same | A message without a display text gives a payload whose text is `New message`. |
-| `PSH-26: a display text over 128 characters gets 400` | same | A publish request with a display text of 129 characters gets status 400. |
-| `PSH-27: a history copy has no display text` | same | With history on for the topic, the copy in `history` has no display text, and the row in `pending` has it. |
-
-**Acceptance**
-
-```sh
-bun test tests/push-service.test.ts
-bun run check
-```
-
-Expected: `8 pass`, `0 fail`; exit code 0.
-
-**Done when**
-- [ ] `src/push/payload.ts` imports nothing from the store.
-- [ ] `src/push/service.ts` writes no device token to the logger.
-
-### M1-S3-T04 Send push notifications through APNs
+### M1-S3-T03 Serve the key package directory
 
 - Size: medium
-- Depends on: M1-S3-T03
-- Implements: PSH-22, SEC-17
-- Read: docs/specs/push/push-notifications.md section 4.3 "The adapters"; docs/specs/security/security-controls.md section 5 "Requirements"
-- Files: create `src/push/adapters/http2.ts`; create `src/push/adapters/apns.ts`; create `tests/provider.ts`; create `tests/fixtures/provider-cert.pem`; create `tests/fixtures/provider-key.pem`; change `src/app.ts`; create `tests/apns.test.ts`
-- Gives:
-  - `Http2Response` in `src/push/adapters/http2.ts`: `interface Http2Response { status: number; headers: Record<string, string>; body: string }`
-  - `postJson` in `src/push/adapters/http2.ts`: `postJson(url: string, path: string, headers: Record<string, string>, body: string, ca: string | null): Promise<Outcome<Http2Response>>`
-  - `ApnsSettings` in `src/push/adapters/apns.ts`: `interface ApnsSettings { keyId: string; teamId: string; bundleId: string; privateKey: string; host: string }`
-  - `createApnsAdapter` in `src/push/adapters/apns.ts`: `createApnsAdapter(settings: ApnsSettings, clock: Clock, ca: string | null): PushAdapter`
-  - `ProviderRequest` in `tests/provider.ts`: `interface ProviderRequest { path: string; headers: Record<string, string>; body: string; bytes: Buffer }`
-  - `TestProvider` in `tests/provider.ts`: `interface TestProvider { apnsUrl: string; fcmUrl: string; webpushUrl: string; tokenUrl: string; ca: string; agent: Agent; requests: ProviderRequest[]; reply(path: string, status: number, body: string, headers?: Record<string, string>): void; hang(path: string): void; stop(): Promise<void> }`
-  - `startTestProvider` in `tests/provider.ts`: `startTestProvider(): Promise<TestProvider>`
-- Uses:
-  - `unknown` in `src/result.ts`: `unknown(cause: string, message: string): Unknown` (M1-S1-T01)
-  - `PushAdapter` in `src/push/service.ts`: `interface PushAdapter { platform: string; send(deviceToken: string, payload: PushPayload, expiresAt: number): Promise<PushResult> }` (M1-S3-T03)
-
-**Goal.** The gateway sends a push notification to APNs over HTTP/2 with a verified certificate, a signed token and the topic as the collapse identifier.
-
-**Steps**
-1. Create `src/push/adapters/http2.ts` with `Http2Response` and `postJson`. It opens a session with `node:http2` to the URL, sends one POST request with the headers and the body, and closes the session. The `ca` value is an extra certificate authority or null. The result is the response, or `unknown("provider", "The provider did not answer.")` when the connection or the request fails.
-2. Create the certificate and the key of the test provider for the name `localhost` with `openssl req -x509 -newkey rsa:2048 -nodes -keyout tests/fixtures/provider-key.pem -out tests/fixtures/provider-cert.pem -days 3650 -subj /CN=localhost -addext subjectAltName=DNS:localhost,IP:127.0.0.1 -addext basicConstraints=critical,CA:TRUE`.
-3. Create `tests/provider.ts` with `ProviderRequest`, `TestProvider` and `startTestProvider`. It starts an HTTP/2 server with TLS for the paths `/3/device/`, `/v1/projects/` and `/token`, and an `https` server with the same certificate for the path `/push/`. It records each request with its body as text and as bytes.
-4. `reply(path, status, body, headers)` sets the answer of a path prefix, `hang(path)` accepts a request and sends no answer, and `agent` is an `https` `Agent` that trusts the certificate and resolves every host to `127.0.0.1`.
-5. Create `src/push/adapters/apns.ts` with `ApnsSettings` and `createApnsAdapter`. The adapter has the platform `apns` and signs a new JWT for the `authorization` header every 50 minutes of the clock.
-6. `send` posts to the path `/3/device/` and the token of the device. The headers are `authorization`, `apns-topic` with the bundle identifier, `apns-push-type` `alert`, `apns-priority` `10`, `apns-expiration` with the expiry time in seconds and `apns-collapse-id` with the topic of the payload.
-7. The body is a JSON object with the keys `aps`, `message_id`, `topic` and `sequence`. The `aps` object has the alert with the title `New message` and the text of the payload, the sound `default` and the thread identifier of the topic. The JWT has the algorithm ES256, the key identifier and the team identifier as the issuer.
-8. Status 200 is `sent`, status 410 is `rejected` with `unregistered`, status 429 is `rejected` with `rate_limited`, status 400, 403 and 413 are `rejected` with `rejected`, and status 500 and above is `rejected` with `error`. A failure of `postJson` is `unknown`. Change `src/app.ts` to add the adapter when the APNs settings are complete.
-
-**Tests**
-
-| Test name | File | Asserts |
-| --- | --- | --- |
-| `PSH-22: the topic is the collapse identifier` | `tests/apns.test.ts` | The recorded APNs request for a payload of the topic `alerts` has the header `apns-collapse-id` with the value `alerts`. |
-| `PSH-22: the APNs request has its headers and body` | same | The recorded request has the headers `apns-topic`, `apns-push-type` `alert` and `apns-priority` `10`, and its body has the keys `aps`, `message_id`, `topic` and `sequence`. |
-| `SEC-17: a certificate that is not trusted gives unknown` | same | With `ca` null against the test provider, `send` gives the result `unknown` and the provider records no request. |
-
-**Acceptance**
-
-```sh
-bun test tests/apns.test.ts
-bun run check
-```
-
-Expected: `3 pass`, `0 fail`; exit code 0.
-
-**Done when**
-- [ ] `src/push/adapters/apns.ts` logs no device token.
-- [ ] `postJson` sets no option `rejectUnauthorized`.
-
-### M1-S3-T05 Send push notifications through FCM
-
-- Size: medium
-- Depends on: M1-S3-T04
-- Implements: none
-- Secondary: PSH-10
-- Read: docs/specs/push/push-notifications.md section 4.3 "The adapters"
-- Files: create `src/push/adapters/fcm.ts`; change `src/app.ts`; create `tests/fcm.test.ts`
-- Gives:
-  - `FcmSettings` in `src/push/adapters/fcm.ts`: `interface FcmSettings { projectId: string; clientEmail: string; privateKey: string; host: string; tokenUrl: string }`
-  - `createFcmAdapter` in `src/push/adapters/fcm.ts`: `createFcmAdapter(settings: FcmSettings, clock: Clock, ca: string | null): PushAdapter`
-- Uses:
-  - `unknown` in `src/result.ts`: `unknown(cause: string, message: string): Unknown` (M1-S1-T01)
-  - `PushAdapter` in `src/push/service.ts`: `interface PushAdapter { platform: string; send(deviceToken: string, payload: PushPayload, expiresAt: number): Promise<PushResult> }` (M1-S3-T03)
-  - `postJson` in `src/push/adapters/http2.ts`: `postJson(url: string, path: string, headers: Record<string, string>, body: string, ca: string | null): Promise<Outcome<Http2Response>>` (M1-S3-T04)
-
-**Goal.** The gateway sends a push notification to FCM with an access token that the service account of the project signs.
-
-**Steps**
-1. Create `src/push/adapters/fcm.ts` with `FcmSettings` and `createFcmAdapter`. The adapter has the platform `fcm`.
-2. `send` first gets an access token: it posts a JWT assertion to `tokenUrl` with the grant type `urn:ietf:params:oauth:grant-type:jwt-bearer`. The assertion is signed with the private key with the algorithm RS256, and it has the client email as the issuer and the scope `https://www.googleapis.com/auth/firebase.messaging`.
-3. The adapter keeps the access token for 50 minutes of the clock.
-4. `send` posts to the path `/v1/projects/` and the project identifier and `/messages:send` of the host, with the header `authorization`. The body has the key `message` with the keys `token`, `notification` and `data`.
-5. The `notification` has the title `New message` and the text of the payload. The `data` has the keys `message_id`, `topic` and `sequence`, each as a string.
-6. Status 200 is `sent`, status 404 with `UNREGISTERED` in the body is `rejected` with `unregistered`, status 429 is `rejected` with `rate_limited`, status 400 and 403 are `rejected` with `rejected`, and status 500 and above is `rejected` with `error`. A failure of `postJson` is `unknown`. Change `src/app.ts` to add the adapter when the FCM settings are complete.
-
-**Tests**
-
-| Test name | File | Asserts |
-| --- | --- | --- |
-| `PSH-10: the FCM adapter sends the notification and the data` | `tests/fcm.test.ts` | The recorded FCM request has the path `/v1/projects/demo/messages:send`, and its body has the token, the title `New message` and the data keys `message_id`, `topic` and `sequence`. |
-| `PSH-10: the FCM adapter maps the status to a result` | same | With the reply status 404 and the body `UNREGISTERED`, the result is `rejected` with the reason `unregistered`. |
-
-**Acceptance**
-
-```sh
-bun test tests/fcm.test.ts
-bun run check
-```
-
-Expected: `2 pass`, `0 fail`; exit code 0.
-
-**Done when**
-- [ ] `src/push/adapters/fcm.ts` logs no access token.
-- [ ] The adapter asks for a new access token when the old one is 50 minutes old.
-
-### M1-S3-T06 Check a web push subscription at registration
-
-- Size: medium
-- Depends on: M1-S1-T01, M1-S1-T02, M1-S1-T05, M1-S1-T10, M1-S2-T01, M1-S3-T01
-- Implements: PSH-19, PSH-20, PSH-28, PSH-29, PSH-30, PSH-31, PSH-32
-- Read: docs/specs/push/push-notifications.md section 4.1 "Device registration"; docs/specs/push/push-notifications.md section 4.8 "The checks of a web push endpoint"
-- Files: create `src/push/adapters/webpush.ts`; change `src/devices/registry.ts`; change `src/app.ts`; change `tests/harness.ts`; create `tests/webpush-endpoint.test.ts`
-- Gives:
-  - `HostResolver` in `src/push/adapters/webpush.ts`: `type HostResolver = (host: string) => Promise<string[]>`
-  - `isPublicAddress` in `src/push/adapters/webpush.ts`: `isPublicAddress(address: string): boolean`
-  - `checkEndpointHost` in `src/push/adapters/webpush.ts`: `checkEndpointHost(endpoint: string, hostAllowlist: string[]): Outcome<true>`
-  - `checkEndpoint` in `src/push/adapters/webpush.ts`: `checkEndpoint(endpoint: string, hostAllowlist: string[], resolve: HostResolver): Promise<Outcome<true>>`
-  - `parseSubscription` in `src/push/adapters/webpush.ts`: `parseSubscription(token: string): Outcome<{ endpoint: string; keys: { p256dh: string; auth: string } }>`
-  - `WebPushTransport` in `src/push/adapters/webpush.ts`: `interface WebPushTransport { ca: string | null; resolve: HostResolver; agent: Agent | null }`
-  - `createDeviceRegistry` in `src/devices/registry.ts`: `createDeviceRegistry(store: Store, logger: Logger, platforms: string[], dataKey: CryptoKey, checkEndpoint: (endpoint: string) => Promise<Outcome<true>>): DeviceRegistry`
-  - `startApp` in `src/app.ts`: `startApp(env: Record<string, string | undefined>, clock?: Clock, extraRoutes?: Route[], transport?: WebPushTransport): Promise<Outcome<App>>`
-  - `startTestGateway` in `tests/harness.ts`: `startTestGateway(env?: Record<string, string>, extraRoutes?: Route[], transport?: WebPushTransport): Promise<TestGateway>`
-- Uses:
-  - `failure` in `src/result.ts`: `failure(reason: string, message: string): Failure` (M1-S1-T01)
-  - `success` in `src/result.ts`: `success<T>(value: T): Success<T>` (M1-S1-T01)
-  - `readDevice` in `src/devices/registry.ts`: `readDevice(store: Store, dataKey: CryptoKey, account: string, deviceId: string): Promise<Outcome<{ platform: string; token: string }>>` (M1-S3-T01)
-
-**Goal.** The gateway accepts a web push subscription only with the standard shape, a permitted host and a public address. The token it stores is the endpoint and the keys of the subscription.
-
-**Steps**
-1. Create `src/push/adapters/webpush.ts` with `HostResolver`, `isPublicAddress`, `checkEndpointHost`, `checkEndpoint`, `parseSubscription` and `WebPushTransport`.
-2. `isPublicAddress` is false for an IPv4 address in `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `127.0.0.0/8` or `169.254.0.0/16`, for an IPv6 address in `::1`, `fc00::/7` or `fe80::/10`, and for an IPv4-mapped IPv6 address of such an address.
-3. `checkEndpointHost` parses the endpoint with `new URL`. A value that is not a URL, a scheme other than `https`, a host that is an IP address or a host outside `hostAllowlist` gives `failure("endpoint", "The push endpoint is not permitted.")`. An allowlist entry that starts with `*.` matches every subdomain of the name after it.
-4. `checkEndpoint` calls `checkEndpointHost`, then `resolve(host)`. An address for which `isPublicAddress` is false and a host that does not resolve give `failure("endpoint", "The push endpoint is not permitted.")`. Otherwise the result is `success(true)`.
-5. `parseSubscription` parses the token as JSON and gives `failure("subscription", "The push subscription is not valid.")` unless it is an object with a string `endpoint` and a `keys` object whose `p256dh` decodes from base64url to 65 bytes and whose `auth` decodes to at least 16 bytes. It ignores `expirationTime` and gives `{ endpoint, keys: { p256dh, auth } }`.
-6. Change `src/devices/registry.ts`: `createDeviceRegistry` takes the endpoint check. For the platform `webpush`, `register` calls `parseSubscription` and then the endpoint check. A failure of either gives `failure("invalid", "The device registration is not valid.")`, and a success stores `JSON.stringify` of the parsed subscription as the token.
-7. Change `src/app.ts`: `startApp` takes an optional `transport` and builds the transport of the app from it, with `ca` `config.providerCa` and `agent` null. Without it the resolver maps a host to the addresses of `dns.promises.lookup(host, { all: true })`. It passes `(endpoint) => checkEndpoint(endpoint, config.webpushEndpointAllowlist, resolve)` to `createDeviceRegistry`.
-8. The platform list of `src/app.ts` holds `webpush` only when the VAPID settings are complete. Change `tests/harness.ts`: `startTestGateway` takes an optional `transport` and passes it to `startApp`.
-
-**Tests**
-
-| Test name | File | Asserts |
-| --- | --- | --- |
-| `PSH-19: an endpoint outside the allowlist gets 400` | `tests/webpush-endpoint.test.ts` | With `Authorization: Bearer <token>` and the allowlist `fcm.googleapis.com`, a registration with the endpoint `https://example.com/push` gets status 400. |
-| `PSH-20: an endpoint with a loopback address gets 400` | same | With `Authorization: Bearer <token>`, the allowlist `localhost` and no transport, a registration with the endpoint `https://localhost/push` gets status 400. |
-| `PSH-28: a subscription with a wrong key length gets 400` | same | With `Authorization: Bearer <token>`, a token without `keys`, a `p256dh` of 64 bytes and an `auth` of 15 bytes each get status 400. |
-| `PSH-29: a subscription with expirationTime gets 201` | same | With `Authorization: Bearer <token>`, a valid subscription with `expirationTime` 1 gets status 201. |
-| `PSH-30: the stored token has the endpoint and the keys` | same | After a registration with `Authorization: Bearer <token>`, `readDevice` gives a token that parses to an object with `endpoint` and a `keys` object with `p256dh` and `auth`. |
-| `PSH-31: an endpoint without https gets 400` | same | With `Authorization: Bearer <token>` and the allowlist `fcm.googleapis.com`, a registration with the endpoint `http://fcm.googleapis.com/push` gets status 400. |
-| `PSH-32: an endpoint with an IP address gets 400` | same | With `Authorization: Bearer <token>` and the allowlist `127.0.0.1`, a registration with the endpoint `https://127.0.0.1/push` gets status 400. |
-
-**Acceptance**
-
-```sh
-bun test tests/webpush-endpoint.test.ts
-bun run check
-```
-
-Expected: `7 pass`, `0 fail`; exit code 0.
-
-**Done when**
-- [ ] `checkEndpointHost` resolves no host.
-- [ ] `parseSubscription` keeps no key of the subscription other than `endpoint`, `p256dh` and `auth`.
-
-### M1-S3-T06b Send Web Push notifications with the web-push package
-
-- Size: medium
-- Depends on: M1-S3-T03, M1-S3-T04, M1-S3-T06
-- Implements: PSH-21, PSH-33, PSH-34, PSH-35, PSH-36, PSH-37, PSH-38, PSH-39
-- Read: docs/specs/push/push-notifications.md section 4.8 "The checks of a web push endpoint"; docs/specs/push/push-notifications.md section 4.9 "The Web Push request"
-- Files: change `src/push/adapters/webpush.ts`; change `package.json`; change `src/app.ts`; create `tests/webpush-subscription.ts`; create `tests/webpush.test.ts`
-- Gives:
-  - `WebPushSettings` in `src/push/adapters/webpush.ts`: `interface WebPushSettings { publicKey: string; privateKey: string; subject: string; hostAllowlist: string[] }`
-  - `createVettingLookup` in `src/push/adapters/webpush.ts`: `createVettingLookup(resolve: HostResolver): Lookup`
-  - `createWebPushAdapter` in `src/push/adapters/webpush.ts`: `createWebPushAdapter(settings: WebPushSettings, clock: Clock, transport: WebPushTransport): PushAdapter`
-  - `makeSubscription` in `tests/webpush-subscription.ts`: `makeSubscription(endpoint: string): { subscription: { endpoint: string; keys: { p256dh: string; auth: string } }; privateKey: Buffer; publicKey: Buffer; authSecret: Buffer }`
-  - `decryptPayload` in `tests/webpush-subscription.ts`: `decryptPayload(body: Buffer, privateKey: Buffer, publicKey: Buffer, authSecret: Buffer): string`
-- Uses:
-  - `checkEndpointHost` in `src/push/adapters/webpush.ts`: `checkEndpointHost(endpoint: string, hostAllowlist: string[]): Outcome<true>` (M1-S3-T06)
-  - `parseSubscription` in `src/push/adapters/webpush.ts`: `parseSubscription(token: string): Outcome<{ endpoint: string; keys: { p256dh: string; auth: string } }>` (M1-S3-T06)
-  - `WebPushTransport` in `src/push/adapters/webpush.ts`: `interface WebPushTransport { ca: string | null; resolve: HostResolver; agent: Agent | null }` (M1-S3-T06)
-  - `PushAdapter` in `src/push/service.ts`: `interface PushAdapter { platform: string; send(deviceToken: string, payload: PushPayload, expiresAt: number): Promise<PushResult> }` (M1-S3-T03)
-
-**Goal.** The gateway sends a Web Push notification through the `web-push` package, which encrypts the payload and signs the request. The gateway checks the endpoint before the call and vets the address when the connection opens.
-
-**Steps**
-1. Add `web-push` 4.0.0 and `@types/web-push` to `package.json` and run `bun install`. In `src/push/adapters/webpush.ts` import `sendNotification` and `WebPushError` by name from `web-push`, never as a default import.
-2. Add `WebPushSettings`, `createVettingLookup` and `createWebPushAdapter` to `src/push/adapters/webpush.ts`. The adapter has the platform `webpush`.
-3. `createVettingLookup` returns a function for the `lookup` option of an `https` `Agent`. It calls `resolve(hostname)` and gives the callback the error `new Error("The push endpoint address is not permitted.")` when the resolution fails or an address is not public. Otherwise it gives `null` and the array of `{ address, family }`.
-4. `createWebPushAdapter` uses `transport.agent` when it is not null, and otherwise builds `new Agent({ ca: transport.ca, lookup: createVettingLookup(transport.resolve) })` from `node:https`. Every call passes `vapidDetails` with the subject, the public key and the private key of the settings, and the module never calls `setVapidDetails`.
-5. `send` calls `parseSubscription(deviceToken)` and then `checkEndpointHost(endpoint, settings.hostAllowlist)`. A failure of either gives `{ result: "unknown" }` and sends no request.
-6. The body is `JSON.stringify({ message_id: payload.messageId, topic: payload.topic, sequence: payload.sequence, text: payload.text })`. A body above 3993 bytes gives `{ result: "rejected", reason: "rejected", retryAfter: null }` and sends no request.
-7. The options are `TTL: Math.max(0, Math.floor((expiresAt - clock.now()) / 1000))`, `urgency: "high"`, `timeout: 10000`, `vapidDetails` and `agent`. The call is `sendNotification(subscription, body, options)`.
-8. A resolved promise gives `{ result: "sent" }` and a rejected promise gives `{ result: "unknown" }`. Create `tests/webpush-subscription.ts` with `makeSubscription` and `decryptPayload`. Change `src/app.ts` to add the adapter when the VAPID settings are complete, with the transport of the app.
-
-**Tests**
-
-| Test name | File | Asserts |
-| --- | --- | --- |
-| `PSH-21: the payload is encrypted for the subscription` | `tests/webpush.test.ts` | After a publish to a web push device, `decryptPayload` of the recorded bytes gives a JSON object whose `text` is `display-marker-3`. |
-| `PSH-33: the endpoint is checked again before each send` | same | A gateway with the allowlist `localhost` records one request at the test push service, and a gateway with the allowlist `fcm.googleapis.com` records no request. |
-| `PSH-33: the lookup refuses a private address` | same | An adapter with no agent and a `resolve` that gives `127.0.0.1` gives the result `unknown`, and the test push service records no request. |
-| `PSH-34: a failed check gives unknown and keeps the device` | same | With an allowlist without the host, the table `push_attempts` has a row with the state `unknown` for the device, the table `devices` has the row of the device, and the test push service records no request. |
-| `PSH-35: the request has the headers of the package` | same | The recorded request has the header `content-encoding` `aes128gcm` and an `authorization` header that starts with `vapid t=`. |
-| `PSH-36: a payload over 3993 bytes is not sent` | same | A body of 3993 bytes is sent, and a body of 3994 bytes gives `rejected` with the reason `rejected` and no second request. |
-| `PSH-37 PSH-38: the request has the TTL and the Urgency headers` | same | For an expiry 60 seconds after the clock, the recorded request has the header `ttl` `60` or `59` and the header `urgency` `high`. |
-| `PSH-39: an inactive request ends after 10 seconds` | same | With a test push service that accepts the connection and sends no answer, `send` gives the result `unknown` after at least 9 seconds, in a test with a timeout of 20 seconds. |
-
-**Acceptance**
-
-```sh
-bun test tests/webpush.test.ts
-bun run check
-```
-
-Expected: `8 pass`, `0 fail`; exit code 0.
-
-**Done when**
-- [ ] `src/push/adapters/webpush.ts` has no default import of `web-push`.
-- [ ] `src/push/adapters/webpush.ts` gives no error object, no `endpoint` and no `input` to the logger.
-- [ ] `src/app.ts` passes no agent in the transport of the adapter.
-
-**Common mistakes.** Do not use `import webpush from "web-push"`: the package has no default export, and the import fails when the module runs. Do not call `setVapidDetails`: it writes state that every caller of the module shares. Do not add an option outside the ten options of the package: another key makes the call reject.
-
-### M1-S3-T06c Map the Web Push answers and set the Topic header
-
-- Size: medium
-- Depends on: M1-S3-T04, M1-S3-T06b
-- Implements: PSH-41, PSH-42, PSH-43
-- Secondary: PSH-22
-- Read: docs/specs/push/push-notifications.md section 4.7 "Collapse"; docs/specs/push/push-notifications.md section 4.10 "The results of a Web Push answer"
-- Files: change `src/push/adapters/webpush.ts`; create `tests/webpush-results.test.ts`
+- Depends on: M1-S3-T02
+- Implements: ENC-3, ENC-4, ENC-5, ENC-6, ENC-89, ENC-90
+- Read: docs/specs/encryption/end-to-end-encryption.md section 4.3 "Key packages and credentials"; docs/specs/encryption/end-to-end-encryption.md section 4.10 "What the gateway cannot do"
+- Files: change `src/mls/routes.ts`; create `tests/key-package-directory.test.ts`
 - Gives: none
-- Uses:
-  - `createWebPushAdapter` in `src/push/adapters/webpush.ts`: `createWebPushAdapter(settings: WebPushSettings, clock: Clock, transport: WebPushTransport): PushAdapter` (M1-S3-T06b)
-  - `makeSubscription` in `tests/webpush-subscription.ts`: `makeSubscription(endpoint: string): { subscription: { endpoint: string; keys: { p256dh: string; auth: string } }; privateKey: Buffer; publicKey: Buffer; authSecret: Buffer }` (M1-S3-T06b)
+- Uses: none
 
-**Goal.** The gateway turns each answer of the package into a result and a reason. It sends the topic as the `Topic` header only when the topic fits it.
+**Goal.** A member with a valid connection token reads the key packages of the client devices of an account and of a service. The answer holds nothing else about the devices.
 
 **Steps**
-1. Change `send` in `src/push/adapters/webpush.ts`: the options get `topic: payload.topic` when the topic matches `/^[A-Za-z0-9_-]{1,32}$/`, and no `topic` key otherwise.
-2. The header value is the topic itself, so two topics of one device never give the same value. No step shortens a topic or replaces a character of it.
-3. Change `send`: a rejection with a `WebPushError` gives `rejected` with the reason of the status: `unregistered` for 404 and 410, `rate_limited` for 429, `rejected` for 400, 401, 403, 405 and 413, `error` for 500 to 599, and `rejected` for another status.
-4. For the reason `rate_limited`, `retryAfter` is the number of seconds of `error.headers["retry-after"]` when that header is a decimal number, and `null` otherwise. For every other reason `retryAfter` is `null`.
-5. A rejection that is not a `WebPushError` gives `{ result: "unknown" }`.
+1. Change `src/mls/routes.ts`: add the route `GET /v1/accounts/{account}/key-packages`. It authenticates the request, takes the key packages of the client devices of the account in the state `available`, and answers status 200 with a JSON array. Each element has the keys `device_id` and `key_package`, and the key package is base64url.
+2. The answer holds no device token, no platform and no web push subscription. An account without client devices gets an empty list.
+3. Add the route `GET /v1/services/{service}/key-packages`. It answers with the available key packages of the service in the same form, and each element has the key `service`.
+4. A request without a valid connection token gets status 401 for both paths. A member can read the key packages of another account, because a sender needs them to add the devices of a recipient.
+5. Each request counts toward the limit of `KEY_PACKAGE_REQUESTS_PER_MINUTE` of the requester.
 
 **Tests**
 
 | Test name | File | Asserts |
 | --- | --- | --- |
-| `PSH-22: the Web Push request carries the topic as its Topic header` | `tests/webpush-results.test.ts` | A send with the topic `alerts` records the header `topic` with the value `alerts`. |
-| `PSH-41: a topic with a dot gives no Topic header` | same | A send with the topic `team.alerts` records a request without the header `topic`. |
-| `PSH-42: two topics give two different header values` | same | A send with the topic `team.alerts` records no `topic` header, and a send with the topic `team-alerts` records the header `topic` with the value `team-alerts`. |
-| `PSH-43: each status gives the result and the reason of the table` | same | With the replies 201, 410, 429, 403, 503 and 301 in turn, the results are `sent`, `rejected` with `unregistered`, `rejected` with `rate_limited`, `rejected` with `rejected`, `rejected` with `error` and `rejected` with `rejected`. |
-| `PSH-43: a rate limited answer carries the Retry-After header` | same | With the reply 429 and the header `Retry-After: 20`, the result is `rejected` with the reason `rate_limited` and `retryAfter` 20, and a reply 429 without the header gives `retryAfter` null. |
-| `PSH-43: no answer gives unknown` | same | With the test push service stopped, `send` gives the result `unknown`. |
+| `ENC-3: the directory gives the key packages of the client devices` | `tests/key-package-directory.test.ts` | After the registration of two client devices of `a1` with one key package each, `GET /v1/accounts/a1/key-packages` gives two elements with the keys `device_id` and `key_package`. |
+| `ENC-4: the directory without a token gets 401` | same | A `GET` request to `/v1/accounts/a1/key-packages` without an `Authorization` header gets status 401. |
+| `ENC-5: the answer holds no device token` | same | The body of the answer does not contain `token-marker-2`, the platform `apns` or the endpoint of a web push subscription. |
+| `ENC-6: an account without client devices gets an empty list` | same | The answer for an account without a device, and for an account with a notifier only, is `[]`. |
+| `ENC-89: the directory gives the key packages of a service` | same | After a service posted one key package, `GET /v1/services/p1/key-packages` gives one element with the key `service` set to `p1`. |
+| `ENC-90: the service directory without a token gets 401` | same | A `GET` request to `/v1/services/p1/key-packages` without an `Authorization` header gets status 401. |
 
 **Acceptance**
 
 ```sh
-bun test tests/webpush-results.test.ts
+bun test tests/key-package-directory.test.ts
 bun run check
 ```
 
-Expected: `6 pass`, `0 fail`; exit code 0.
+Expected: `6 pass`, `0 fail`; exit code 0
 
 **Done when**
-- [ ] `src/push/adapters/webpush.ts` reads no field of an error other than `name`, `statusCode` and `headers`.
-- [ ] `src/push/adapters/webpush.ts` gives no error object to the logger.
+- [ ] The directory gives no key package in the state `taken` or `used`.
+- [ ] The answer of the directory has the header `Cache-Control: no-store`.
 
-### M1-S3-T07 Try a push notification again and remove invalid tokens
+### M1-S3-T04 Create a group from a frame
 
 - Size: medium
-- Depends on: M1-S2-T01, M1-S3-T03, M1-S3-T04, M1-S3-T06b, M1-S3-T06c
-- Implements: PSH-14, PSH-15, PSH-16, PSH-17, PSH-18, PSH-44
-- Read: docs/specs/push/push-notifications.md section 4.5 "The results of a push notification"; docs/specs/push/push-notifications.md section 4.6 "Retries"; docs/specs/push/push-notifications.md section 4.10 "The results of a Web Push answer"
-- Files: change `src/push/service.ts`; change `src/app.ts`; create `tests/push-retries.test.ts`
+- Depends on: M1-S3-T02
+- Implements: ENC-40, ENC-41, ENC-42, ENC-43, ENC-47, ENC-48
+- Read: docs/specs/encryption/end-to-end-encryption.md section 4.1 "Members and groups"; docs/specs/encryption/end-to-end-encryption.md section 4.2 "The kinds of groups"
+- Files: create `src/groups/groups.ts`; create `src/groups/frames.ts`; change `src/server.ts`; create `tests/groups.test.ts`
 - Gives:
-  - `PushService` in `src/push/service.ts`: `interface PushService { drain(): Promise<void>; retry(): Promise<void>; sweep(): void }`
-- Uses:
-  - `unknown` in `src/result.ts`: `unknown(cause: string, message: string): Unknown` (M1-S1-T01)
-  - `PushAdapter` in `src/push/service.ts`: `interface PushAdapter { platform: string; send(deviceToken: string, payload: PushPayload, expiresAt: number): Promise<PushResult> }` (M1-S3-T03)
-  - `DeviceRegistry` in `src/devices/registry.ts`: `interface DeviceRegistry { register(account: string, input: DeviceInput, address: string): Promise<Outcome<"created" | "updated">>; remove(account: string, deviceId: string): boolean; isRegistered(account: string, deviceId: string): boolean; keysOf(account: string): DeviceKey[] }` (M1-S2-T01)
-  - `startTestGateway` in `tests/harness.ts`: `startTestGateway(env?: Record<string, string>, extraRoutes?: Route[], transport?: WebPushTransport): Promise<TestGateway>` (M1-S3-T06)
-  - `makeSubscription` in `tests/webpush-subscription.ts`: `makeSubscription(endpoint: string): { subscription: { endpoint: string; keys: { p256dh: string; auth: string } }; privateKey: Buffer; publicKey: Buffer; authSecret: Buffer }` (M1-S3-T06b)
+  - `GroupKind` in `src/groups/groups.ts`: `type GroupKind = "device" | "service" | "conversation"`
+  - `GroupMember` in `src/groups/groups.ts`: `interface GroupMember { leaf: number; member: MemberRef; signatureKey: string; addedAtEpoch: number }`
+  - `Group` in `src/groups/groups.ts`: `interface Group { id: string; kind: GroupKind; accounts: string[]; service: string | null; epoch: number; members: GroupMember[]; broken: boolean; lastEvent: number; createdAt: number }`
+  - `GroupInput` in `src/groups/groups.ts`: `interface GroupInput { id: string; kind: string; accounts: string[]; service: string | null }`
+  - `Groups` in `src/groups/groups.ts`: `interface Groups { create(member: MemberRef, input: GroupInput): Promise<Outcome<Group>>; get(id: string): Promise<Group | undefined>; find(kind: GroupKind, accounts: string[], service: string | null): Promise<Group | undefined>; save(group: Group): Promise<void>; list(): Promise<Group[]> }`
+  - `createGroups` in `src/groups/groups.ts`: `createGroups(store: Store, clock: Clock): Groups`
+  - `groupFrameHandlers` in `src/groups/frames.ts`: `groupFrameHandlers(groups: Groups, config: Config, limits: RateLimiter, clock: Clock, audit: Audit, metrics: Metrics): FrameHandlers`
+- Uses: none
 
-**Goal.** A push notification that fails for a transient reason is tried again on a schedule. A device token that the provider does not know is removed.
+**Goal.** A member creates a group with a `create_group` frame. The gateway records the creator as the only member at epoch 0 and answers with the identifier and the epoch.
 
 **Steps**
-1. Change `src/push/service.ts`: `PushService` gets `retry`. A row of `push_attempts` holds the device, the message, the platform, the attempt number, the time of the next attempt and the state.
-2. `drain` writes the time of the next attempt from the wait list 1, 2, 4, 8 and 16 seconds. The state is the reason of a `rejected` result and `unknown` for the result `unknown`.
-3. `retry` sends again the rows whose `next_at` is at or below `clock.now()`, in the order of `next_at`. It increases the attempt number and writes the new state and the new time of the next attempt.
-4. A result `rejected` with the reason `rejected` deletes the row without a new attempt. A result `rejected` with the reason `unregistered` calls `devices.remove(account, deviceId)` and deletes the rows of that device. The Web Push statuses 404 and 410 give that reason.
-5. A result `rejected` with the reason `rate_limited` uses the `retryAfter` value of the result as the wait in seconds when it is not null, and otherwise the wait list. The Web Push adapter fills `retryAfter` from the `Retry-After` header of the answer.
-6. After the fifth attempt the service deletes the row and writes a line with the event `push_failed`. `sweep` calls `drain` and then `retry`. Change `src/app.ts` to call `service.sweep()`.
+1. Create `src/groups/groups.ts` with `GroupKind`, `GroupMember`, `Group`, `GroupInput`, `Groups` and `createGroups`. The records are in the collection `groups` with the base64url of the group identifier as key, and the identifier is 32 bytes.
+2. `create` accepts only the kinds `device`, `service` and `conversation`: `failure("kind", "The kind of the group is not valid.")`. The accounts must be one for `device`, one with a service for `service`, and two for `conversation`: `failure("accounts", "The accounts of the group do not fit its kind.")`.
+3. The identifier must be 32 bytes and must not be in use: `failure("id", "The identifier of the group is not valid.")`.
+4. The creator is the only member at epoch 0, at the leaf 0. The gateway stores the current epoch and the members of each group.
+5. Create `src/groups/frames.ts` with `groupFrameHandlers`. The handler of `create_group` reads the fields `group_id`, `kind`, `accounts` and `service`, calls `create`, and answers the frame `group_created` with the keys `group_id` and `epoch`.
+6. A failure of `create` answers an `error` frame with the code `bad_request` and the status 400. The audit event `group_created` is written for a new group.
+7. Change `src/server.ts`: it creates the groups, adds the handler of `create_group` to the frame handlers, and sets the gauge `groups_active`.
 
 **Tests**
 
 | Test name | File | Asserts |
 | --- | --- | --- |
-| `PSH-14: an unregistered token removes the device` | `tests/push-retries.test.ts` | With an adapter that answers `rejected` with `unregistered`, after a sweep the table `devices` has no row for `d1`. |
-| `PSH-14: a Web Push answer with status 410 removes the device` | same | With a web push device and a test push service that answers 410, after a sweep the table `devices` has no row for the device. |
-| `PSH-15: a rejected notification is not tried again` | same | With an adapter that answers `rejected` with `rejected`, the adapter receives one request after 60 seconds of the clock and two sweeps. |
-| `PSH-16: a failed notification is tried again after 1, 2, 4, 8 and 16 seconds` | same | With an adapter that answers `rejected` with `error`, the adapter receives the second request when the clock advances 1 second and a sweep runs, and the third after 2 more seconds. |
-| `PSH-17: the tries stop after five attempts` | same | With an adapter that answers `rejected` with `error`, the adapter receives six requests in 60 seconds of the clock, and no request after that. |
-| `PSH-18: a rate limited notification waits for Retry-After` | same | With an adapter that answers `rejected` with `rate_limited` and `retryAfter` 20, the adapter receives the second request after 20 seconds of the clock and a sweep. |
-| `PSH-44: a rate limited Web Push answer waits for Retry-After` | same | With a web push device and a test push service that answers 429 with the header `Retry-After: 20`, the test push service receives the second request after 20 seconds of the clock and a sweep. |
+| `ENC-40 ENC-48: a create_group frame creates a group at epoch 0` | `tests/groups.test.ts` | A session that sends a `create_group` frame with a group identifier of 32 bytes, the kind `device` and the accounts `["a1"]` receives `{"type":"group_created","epoch":0}` with the same identifier. |
+| `ENC-41: the creator is the only member at epoch 0` | same | After the creation, the stored group has the epoch 0 and one member, the device of the session at the leaf 0. |
+| `ENC-42: an identifier that is not 32 bytes or is in use is refused` | same | A frame with a group identifier of 16 bytes, and a frame with the identifier of an existing group, each get an `error` frame with the code `bad_request`. |
+| `ENC-43: another kind is refused` | same | A frame with the kind `room` gets an `error` frame with the code `bad_request`. |
+| `ENC-47: the epoch and the members survive a restart` | same | After a restart of the gateway on the same data directory, the group is still there with the epoch `0` and its member at the leaf `0`. |
+| `ENC-40: a group is created only from a frame` | same | A `POST` request to `/v1/groups` gets status 404. |
 
 **Acceptance**
 
 ```sh
-bun test tests/push-retries.test.ts
+bun test tests/groups.test.ts
 bun run check
 ```
 
-Expected: `7 pass`, `0 fail`; exit code 0.
+Expected: `6 pass`, `0 fail`; exit code 0
 
 **Done when**
-- [ ] `src/push/service.ts` keeps no attempt in memory between two sweeps.
-- [ ] The wait list is one constant in `src/push/service.ts`.
+- [ ] The gateway stores no ratchet tree and no group context of a group.
+- [ ] The identifier of a group is the value that the member chose, and the gateway does not derive it.
 
-### M1-S3-T08 Report the metrics
+### M1-S3-T05 Keep one group for each purpose
 
 - Size: small
-- Depends on: M1-S1-T05, M1-S1-T10, M1-S2-T07, M1-S3-T07
-- Implements: OPS-7, OPS-8
-- Read: docs/specs/operations/service-operations.md section 4.3 "Metrics"
-- Files: create `src/metrics.ts`; change `src/session/sessions.ts`; change `src/app.ts`; create `tests/metrics.test.ts`
-- Gives:
-  - `Metrics` in `src/metrics.ts`: `interface Metrics { inc(name: string, labels?: Record<string, string>): void; set(name: string, value: number): void; render(): string }`
-  - `createMetrics` in `src/metrics.ts`: `createMetrics(): Metrics`
-- Uses:
-  - `Route` in `src/http/router.ts`: `interface Route { method: string; path: string; handler: (req: Request, params: Params, address: string) => Promise<Response> }` (M1-S1-T05)
-  - `jsonResponse` in `src/http/respond.ts`: `jsonResponse(status: number, body: unknown, headers?: Record<string, string>): Response` (M1-S1-T05)
+- Depends on: M1-S3-T04
+- Implements: ENC-44, ENC-45, ENC-46
+- Read: docs/specs/encryption/end-to-end-encryption.md section 4.2 "The kinds of groups"
+- Files: change `src/groups/groups.ts`; create `tests/group-kinds.test.ts`
+- Gives: none
+- Uses: none
 
-**Goal.** The metrics path gives the counters and the gauges of the gateway in the Prometheus text format. No metric holds an account, a device or an address.
+**Goal.** The gateway keeps one group for each device account, for each account with a service and for each pair of accounts. A creator that the kind of the group does not permit is refused.
 
 **Steps**
-1. Create `src/metrics.ts` with `Metrics` and `createMetrics`. `inc` adds 1 to a counter, `set` sets a gauge, and `render` gives the Prometheus text format with one line for each metric and its labels.
-2. The counters are `sessions_rejected_total`, `messages_published_total`, `messages_delivered_total`, `messages_expired_total`, `push_attempts_total` and `push_sent_total`. The gauges are `sessions_open`, `queue_pending` and `history_messages`.
-3. The only labels are `platform` and `result`, and no label holds an account, a device or an address.
-4. Change `src/session/sessions.ts`: a close with a code of the 4xxx range increases `sessions_rejected_total`.
-5. Change `src/app.ts`: the route `GET /metrics` answers the text of `render()` with the content type `text/plain; version=0.0.4`.
-6. The app increases `messages_published_total` for an accepted message, `messages_delivered_total` for a receipt, `messages_expired_total` for an expired message, `push_attempts_total` for each attempt and `push_sent_total` for a sent notification. It sets the three gauges at each sweep.
+1. Change `src/groups/groups.ts`: `create` checks the creator against the kind of the group. A `device` group needs a client device of its account. A `service` group needs the service or a client device of its account. A `conversation` group needs a client device of one of its two accounts. Otherwise the result is `failure("creator", "The kind of the group does not permit its creator.")`.
+2. `find` looks a group up by its kind, its sorted accounts and its service. `create` refuses a second group for the same kind, accounts and service: `failure("exists", "A group of this kind and these accounts already exists.")`. The handler answers the code `conflict` for that reason.
+3. The limit of `GROUPS_PER_MINUTE` groups per minute counts the groups of the member, and the handler answers an `error` frame with the code `rate_limited` for the eleventh group.
 
 **Tests**
 
 | Test name | File | Asserts |
 | --- | --- | --- |
-| `OPS-7: the metrics path gives the counters and the gauges` | `tests/metrics.test.ts` | After a session is open and a message is published, the answer of `/metrics` has the lines `sessions_open 1`, `messages_published_total 1` and `queue_pending 1`. |
-| `OPS-8: a metric has no account and no device` | same | With a session for the account `a1` and the device `d1`, the answer of `/metrics` does not contain `a1` or `d1`. |
+| `ENC-44: a creator that the kind does not permit is refused` | `tests/group-kinds.test.ts` | A device of `a1` that creates a `device` group for `a2`, and a device of `a1` that creates a `service` group for `a2` and the service `p1`, each get an `error` frame with the code `bad_request`. |
+| `ENC-45: a second group for the same purpose is refused` | same | A second `device` group for `a1` gets an `error` frame with the code `conflict`, and a `service` group for `a1` and `p1` is accepted. |
+| `ENC-46: the eleventh group in a minute is refused` | same | With a manual clock, ten groups of a member in one minute are created and the next one gets an `error` frame with the code `rate_limited`. |
 
 **Acceptance**
 
 ```sh
-bun test tests/metrics.test.ts
+bun test tests/group-kinds.test.ts
 bun run check
 ```
 
-Expected: `2 pass`, `0 fail`; exit code 0.
+Expected: `3 pass`, `0 fail`; exit code 0
 
 **Done when**
-- [ ] `src/metrics.ts` has no import from the session, the messaging or the push module.
-- [ ] The list of metric names is one constant in `src/metrics.ts`.
+- [ ] The accounts of a conversation group are stored in the order of their names.
+- [ ] A service creates a `service` group only for an account that its publish policy permits.
 
-### M1-S3-T09 Cover the audit events and add the demonstration
+### M1-S3-T06 Read a commit and check its sender
 
 - Size: medium
-- Depends on: M1-S1-T07, M1-S2-T01, M1-S3-T04, M1-S3-T06b, M1-S3-T06c, M1-S3-T08
-- Implements: SEC-9
-- Read: docs/specs/security/security-controls.md section 4.3 "Logs and audit events"
-- Files: change `tests/harness.ts`; create `tests/audit.test.ts`; create `scripts/demo-s3.ts`
+- Depends on: M1-S3-T04, M1-S3-T01
+- Implements: ENC-50, ENC-51, ENC-52, ENC-53, ENC-55, ENC-61
+- Read: docs/specs/encryption/end-to-end-encryption.md section 4.4 "Commits"; docs/specs/connection/connection.md section 4.8 "The frames of a session"
+- Files: create `src/groups/commits.ts`; change `tests/mls-client.ts`; create `tests/commits.test.ts`
 - Gives:
-  - `startTestGateway` in `tests/harness.ts`: `startTestGateway(env?: Record<string, string>, extraRoutes?: Route[], lines?: string[], transport?: WebPushTransport): Promise<TestGateway>`
+  - `CommitProposal` in `src/groups/commits.ts`: `type CommitProposal = { kind: "add"; ref: string; signatureKey: string; token: string } | { kind: "remove"; leaf: number } | { kind: "update"; signatureKey: string; token: string }`
+  - `CommitView` in `src/groups/commits.ts`: `interface CommitView { groupId: string; epoch: number; senderLeaf: number; proposals: CommitProposal[] }`
+  - `CommitPlan` in `src/groups/commits.ts`: `interface CommitPlan { adds: { ref: string; member: MemberRef; welcomeIndex: number }[]; removes: number[]; updates: { leaf: number; signatureKey: string }[] }`
+  - `readCommit` in `src/groups/commits.ts`: `readCommit(bytes: Uint8Array): Outcome<CommitView>`
+  - `TestCommit` in `tests/mls-client.ts`: `interface TestCommit { commit: Uint8Array; welcome: Uint8Array | null; epoch: number }`
+  - `TestProposal` in `tests/mls-client.ts`: `type TestProposal = { kind: "add"; keyPackage: Uint8Array } | { kind: "remove"; leaf: number } | { kind: "update" }`
+  - `CommitDeps` in `src/groups/commits.ts`: `interface CommitDeps { config: Config; clock: Clock; limits: RateLimiter; keyPackages: KeyPackages; keys: IssuerKeys }`
+  - `checkCommit` in `src/groups/commits.ts`: `checkCommit(view: CommitView, group: Group | undefined, session: Session, welcomes: unknown[], deps: CommitDeps): Promise<Outcome<CommitPlan>>`
 - Uses:
-  - `manualClock` in `src/clock.ts`: `manualClock(startMs: number): Clock & { advance(ms: number): void }` (M1-S1-T01)
-  - `startApp` in `src/app.ts`: `startApp(env: Record<string, string | undefined>, clock?: Clock, extraRoutes?: Route[], transport?: WebPushTransport): Promise<Outcome<App>>` (M1-S3-T06)
-  - `startTestIssuer` in `tests/issuer.ts`: `startTestIssuer(): Promise<TestIssuer>` (M1-S1-T06)
-  - `startTestGateway` in `tests/harness.ts`: `startTestGateway(env?: Record<string, string>, extraRoutes?: Route[], transport?: WebPushTransport): Promise<TestGateway>` (M1-S3-T06)
-  - `makeEnvelope` in `tests/envelope.ts`: `makeEnvelope(from: string, to: string, topic: string, deviceIds: string[]): Record<string, unknown>` (M1-S2-T10)
-  - `startTestProvider` in `tests/provider.ts`: `startTestProvider(): Promise<TestProvider>` (M1-S3-T04)
-  - `makeSubscription` in `tests/webpush-subscription.ts`: `makeSubscription(endpoint: string): { subscription: { endpoint: string; keys: { p256dh: string; auth: string } }; privateKey: Buffer; publicKey: Buffer; authSecret: Buffer }` (M1-S3-T06b)
-  - `decryptPayload` in `tests/webpush-subscription.ts`: `decryptPayload(body: Buffer, privateKey: Buffer, publicKey: Buffer, authSecret: Buffer): string` (M1-S3-T06b)
+  - `decodeMessage` in `src/mls/codec.ts`: `decodeMessage(bytes: Uint8Array): Outcome<MlsMessage>` (M1-S3-T01)
 
-**Goal.** One test shows that each action of the audit table writes its event. A script shows a push notification from a publish request to the provider, for APNs and for Web Push.
+**Goal.** The gateway reads the epoch, the sender and the proposals of a commit and checks each one against the group and the session. It cannot verify the signature of a commit, because it holds no ratchet tree.
 
 **Steps**
-1. Change `tests/harness.ts`: `startTestGateway` takes an optional list of lines and an optional transport. The logger of the app writes each line into that list as well as to the standard output.
-2. Create `tests/audit.test.ts` with the test of the table. It does each action of Table 1 of Security controls one time: open a session, reject a session, revoke an account, register a device, change a key, remove a device, change topic settings, reject a publish request and exceed a rate limit.
-3. Create `scripts/demo-s3.ts`. The script starts a test issuer, a test provider and the app with a temporary data directory, a publish credential, the provider URLs, a manual clock and the transport `{ ca: provider.ca, resolve: () => Promise.resolve(["93.184.216.34"]), agent: provider.agent }`.
-4. The script generates a VAPID key pair with `generateVAPIDKeys` of the `web-push` package and writes the private key into a file of mode `0600`. It sets `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY_FILE`, `VAPID_SUBJECT` `mailto:ops@example.org` and `WEBPUSH_ENDPOINT_ALLOWLIST` `localhost`.
-5. It registers the device `a2-device-1` for `a2` with the platform `apns`, a device token and the header `Authorization: Bearer <token>`, sends a publish request to `a2` on the topic `alerts` without a session, advances the clock until the test provider records the APNs request, and prints `push notification sent for topic alerts`.
-6. It registers the device `a2-device-2` for `a2` with the platform `webpush`, the header `Authorization: Bearer <token>`, a device public key of 32 bytes and the subscription of `makeSubscription(provider.webpushUrl)`, and it sends a publish request to `a2` on the topic `alerts` with the display text `display-marker-4`.
-7. It advances the clock until the test provider records the Web Push request, decrypts the recorded bytes with `decryptPayload`, and prints `web push notification sent for topic alerts` and `payload text display-marker-4`.
-8. It reads `/metrics`, prints the lines that start with `push_sent_total`, stops the app and exits with code 0.
+1. Create `src/groups/commits.ts` with `CommitProposal`, `CommitView`, `CommitPlan`, `readCommit` and `checkCommit`. `readCommit` decodes the message with `decodeMessage` and accepts only a public message with the content type commit: `failure("format", "The commit is not a public commit message.")`.
+2. `readCommit` gives the group identifier, the epoch, the leaf of the sender and the proposals. A proposal that is not add, remove or update gives `failure("proposal", "The commit carries a proposal that the gateway does not permit.")`.
+3. `checkCommit` needs the group of the identifier: `failure("group", "The group of the commit does not exist.")`. The epoch of the commit must be the current epoch of the group: `failure("epoch", "The epoch of the commit is not the current epoch of its group.")`.
+4. The sender of the commit must be the leaf of the member of the session: `failure("sender", "The sender of the commit is not the leaf of the member of the session.")`.
+5. A remove proposal must name the leaf of a member of the group: `failure("remove", "The commit removes a leaf that is not a member of the group.")`.
+6. The member must not send more than `COMMITS_PER_MINUTE_PER_GROUP` commits per minute to the group: `failure("rate", "Too many commits for this group.")`.
+7. The plan lists the adds with the reference of the key package and the index of the welcome, the removed leaves and the updated leaves. The checks of the adds and of the updates are in the next card.
 
 **Tests**
 
 | Test name | File | Asserts |
 | --- | --- | --- |
-| `SEC-9: each action of the table writes its audit event` | `tests/audit.test.ts` | After the nine actions, the collected lines have the audit events `session_opened`, `session_rejected`, `account_revoked`, `device_registered`, `device_key_changed`, `device_removed`, `topic_settings_changed`, `publish_rejected` and `rate_limited`. Each request of the actions that carries a token has the header `Authorization: Bearer <token>`. |
+| `ENC-53: a private commit message is refused` | `tests/commits.test.ts` | A commit that the test member sends as a private message gives the reason `format`. |
+| `ENC-50: a commit for another epoch is refused` | same | A commit with the epoch 0 for a group at the epoch 1 gives the reason `epoch`. |
+| `ENC-51: a commit for an unknown group is refused` | same | A commit whose group identifier is not the identifier of a group gives the reason `group`. |
+| `ENC-52: a commit of another leaf is refused` | same | A commit whose sender is the leaf 1, checked for the session of the member at the leaf 0, gives the reason `sender`. |
+| `ENC-53: a proposal other than add, remove or update is refused` | same | A commit that carries a pre-shared key proposal gives the reason `proposal`. |
+| `ENC-55: a remove of a leaf that is not a member is refused` | same | A commit that removes the leaf 7 of a group with two members gives the reason `remove`. |
+| `ENC-61: the eleventh commit in a minute is refused` | same | With a manual clock, ten commits of a member to a group in one minute pass the check and the next one gives the reason `rate`. |
 
 **Acceptance**
 
 ```sh
-bun test tests/audit.test.ts
+bun test tests/commits.test.ts
+bun run check
+```
+
+Expected: `7 pass`, `0 fail`; exit code 0
+
+**Done when**
+- [ ] `src/groups/commits.ts` verifies no signature of a commit.
+- [ ] The first valid commit of an epoch wins, and a later commit for the same epoch is refused by the epoch check.
+
+### M1-S3-T07 Check the proposals of a commit
+
+- Size: medium
+- Depends on: M1-S3-T06
+- Implements: ENC-54, ENC-56, ENC-57, ENC-58, ENC-59, ENC-60
+- Read: docs/specs/encryption/end-to-end-encryption.md section 4.4 "Commits"; docs/specs/encryption/end-to-end-encryption.md section 4.2 "The kinds of groups"
+- Files: change `src/groups/commits.ts`; create `tests/commit-proposals.test.ts`
+- Gives: none
+- Uses:
+  - `checkCommit` in `src/groups/commits.ts`: `checkCommit(view: CommitView, group: Group | undefined, session: Session, welcomes: unknown[], deps: CommitDeps): Promise<Outcome<CommitPlan>>` (M1-S3-T06)
+
+**Goal.** The gateway checks each proposal of a commit. It checks the key package of an add, the member that it adds, the credential of an update, the signature keys and the welcome messages.
+
+**Steps**
+1. Change `src/groups/commits.ts`: `checkCommit` checks each add proposal. The key package must be in the state `taken` by the committer, or the result is `failure("add", "The commit adds a key package that its committer has not taken.")`.
+2. The member of an added key package must be a member that the kind of the group permits: a client device of the account for `device`, a client device of the account or the service for `service`, and a client device of one of the two accounts for `conversation`. Otherwise the result is `failure("member", "The kind of the group does not permit the added member.")`.
+3. An update proposal must carry a credential that is a valid token of the committer with the `cnf.jkt` claim of the new signature key. The token is verified with the issuer keys. Otherwise the result is `failure("update", "The update of the commit does not carry a valid credential of its committer.")`.
+4. The signature key of an update must not belong to another leaf of the group, and the signature key of an added leaf must not belong to another leaf. Otherwise the result is `failure("key", "The commit carries the signature key of another leaf of the group.")`.
+5. The frame must carry a welcome message for each added member in the field `welcomes`, a list of objects with the keys `member` and `welcome`. Otherwise the result is `failure("welcome", "The commit adds a member without a welcome message for it.")`.
+6. The group must not grow above `MAX_GROUP_MEMBERS` members: `failure("size", "The commit makes the group larger than the permitted number of members.")`.
+7. The plan holds for each add the reference, the member and the index of its welcome. The leaf of a new member is the smallest leaf index that no member of the group has.
+
+**Tests**
+
+| Test name | File | Asserts |
+| --- | --- | --- |
+| `ENC-54: a valid add passes the check` | `tests/commit-proposals.test.ts` | A commit of the leaf 0 that adds a taken key package of a device of `a1` with a welcome gives a plan with one add and the index 0 of its welcome. |
+| `ENC-54: a member that the kind does not permit is refused` | same | A commit that adds a device of `a2` to the `device` group of `a1` gives the reason `member`. |
+| `ENC-56: an update with another credential is refused` | same | A commit whose update carries a token of another member, and a commit whose update carries a token without the `cnf.jkt` claim of the new key, give the reason `update`. |
+| `ENC-57: an update with the key of another leaf is refused` | same | A commit of the leaf 0 whose update carries the signature key of the leaf 1 gives the reason `key`. |
+| `ENC-58: an add with the key of another leaf is refused` | same | A commit that adds a key package whose signature key is the key of the leaf 0 gives the reason `key`. |
+| `ENC-59: an add without a welcome is refused` | same | A commit that adds a member with an empty list of welcomes gives the reason `welcome`. |
+| `ENC-60: a group above 32 members is refused` | same | With `MAX_GROUP_MEMBERS` set to 2, a commit that adds the third member gives the reason `size`. |
+
+**Acceptance**
+
+```sh
+bun test tests/commit-proposals.test.ts
+bun run check
+```
+
+Expected: `7 pass`, `0 fail`; exit code 0
+
+**Done when**
+- [ ] The gateway reads the welcome messages of a commit without decrypting them.
+- [ ] The check of an update compares the subject of the token with the member of the committer.
+
+### M1-S3-T08 Accept a commit and send its events
+
+- Size: medium
+- Depends on: M1-S3-T07
+- Implements: ENC-2, ENC-49, ENC-62, ENC-63, ENC-64, ENC-65
+- Read: docs/specs/encryption/end-to-end-encryption.md section 4.4 "Commits"; docs/specs/encryption/end-to-end-encryption.md section 4.6 "The order of the group events"
+- Files: create `src/groups/events.ts`; change `src/groups/frames.ts`; change `src/server.ts`; create `tests/commit-accept.test.ts`
+- Gives:
+  - `GroupEvent` in `src/groups/events.ts`: `interface GroupEvent { groupId: string; number: number; member: MemberRef; kind: "commit" | "welcome" | "message"; epoch: number; sender: MemberRef | null; payload: string; createdAt: number; expiresAt: number; confirmedAt: number | null }`
+  - `NewGroupEvent` in `src/groups/events.ts`: `interface NewGroupEvent { groupId: string; member: MemberRef; kind: "commit" | "welcome" | "message"; epoch: number; sender: MemberRef | null; payload: string; expiresAt: number }`
+  - `GroupEventWriter` in `src/groups/events.ts`: `interface GroupEventWriter { append(event: NewGroupEvent): Promise<GroupEvent>; confirm(groupId: string, member: MemberRef, number: number): Promise<boolean>; removeMember(member: MemberRef): Promise<void>; sweep(): Promise<void> }`
+  - `GroupEventReader` in `src/groups/events.ts`: `interface GroupEventReader { pending(member: MemberRef): Promise<GroupEvent[]>; ofGroup(groupId: string): Promise<GroupEvent[]> }`
+  - `GroupEvents` in `src/groups/events.ts`: `interface GroupEvents extends GroupEventWriter, GroupEventReader {}`
+  - `createGroupEvents` in `src/groups/events.ts`: `createGroupEvents(store: Store, clock: Clock): GroupEvents`
+  - `groupFrameHandlers` in `src/groups/frames.ts`: `groupFrameHandlers(groups: Groups, events: GroupEvents, config: Config, limits: RateLimiter, clock: Clock, audit: Audit, metrics: Metrics, keys: IssuerKeys): FrameHandlers`
+- Uses: none
+
+**Goal.** A commit arrives in a `commit` frame of a session. The gateway advances the epoch of the group and records the new members. It adds a commit event for every other member and a welcome event for each new member.
+
+**Steps**
+1. Create `src/groups/events.ts` with `GroupEvent`, `NewGroupEvent`, `GroupEventWriter`, `GroupEventReader`, `GroupEvents` and `createGroupEvents`. The records are in the collection `events` with the key of the group, the number and the member. `append` gives the event the next number of its group.
+2. Change `src/groups/frames.ts`: the handler of the frame `commit` reads the fields `commit` and `welcomes`, decodes the commit, checks it, and answers. A failure answers an `error` frame: `bad_request` for the format and the proposals, `forbidden` for the sender and the member, `not_found` for the group, `conflict` for the epoch, the key and the add, and `rate_limited` for the rate.
+3. A commit is accepted only in a `commit` frame of a session, and the committer is the member of the session.
+4. An accepted commit increases the epoch of the group by one, marks each added key package as used, adds the new members, removes the removed leaves and replaces the signature key of an updated leaf.
+5. The gateway adds a commit event for every member of the group except the committer, and a welcome event for each added member. Each event carries the epoch of the commit and the bytes of the commit or of the welcome in base64url.
+6. The answer is the frame `commit_result` with the keys `group_id`, `epoch` and `accepted`. The audit events `member_added` and `member_removed` are written for the adds and the removes, and the metric `group_commits_total` increases.
+7. If an update replaces the signature key of a device, the gateway writes the audit event `device_key_changed`.
+8. Change `src/server.ts`: it creates the group events and passes them to the handlers.
+
+**Tests**
+
+| Test name | File | Asserts |
+| --- | --- | --- |
+| `ENC-49 ENC-65: an accepted commit answers the new epoch` | `tests/commit-accept.test.ts` | A session of the leaf 0 that sends a `commit` frame with a valid commit receives `{"type":"commit_result","epoch":1,"accepted":true}` with the identifier of the group. |
+| `ENC-62: the epoch of the group increases by one` | same | After the commit, the stored group has the epoch 1 and the new member at the leaf 1. |
+| `ENC-63: every member except the committer gets a commit event` | same | With two members, the member of the leaf 1 has one pending commit event and the committer has none. |
+| `ENC-64: an added member gets a welcome event` | same | After a commit that adds a device, that device has one pending event whose `kind` is `welcome` and whose payload is the base64url of its welcome. |
+| `ENC-2: a new signature key of a device writes the audit event` | same | A commit with an update proposal writes the audit event `device_key_changed`. |
+| `ENC-49: a commit outside a frame gets 404` | same | A `POST` request to `/v1/groups/<id>/commits` gets status 404. |
+
+**Acceptance**
+
+```sh
+bun test tests/commit-accept.test.ts
+bun run check
+```
+
+Expected: `6 pass`, `0 fail`; exit code 0
+
+**Done when**
+- [ ] The gateway changes the group and the key packages in one step, so a failure leaves no half applied commit.
+- [ ] The commit event carries the commit as the committer sent it.
+
+### M1-S3-T09 Order the events of a group
+
+- Size: medium
+- Depends on: M1-S3-T08
+- Implements: ENC-78, ENC-79, ENC-80, ENC-81, ENC-82
+- Read: docs/specs/encryption/end-to-end-encryption.md section 4.6 "The order of the group events"
+- Files: change `src/groups/events.ts`; create `src/groups/delivery.ts`; change `src/server.ts`; create `tests/group-events.test.ts`
+- Gives:
+  - `GroupEvents` in `src/groups/events.ts`: `interface GroupEvents extends GroupEventWriter, GroupEventReader { deliverable(member: MemberRef, inFlight: number): Promise<GroupEvent[]> }`
+  - `deliverGroupEvents` in `src/groups/delivery.ts`: `deliverGroupEvents(events: GroupEvents, sessions: Sessions, member: MemberRef, inFlight: number): Promise<number>`
+- Uses: none
+
+**Goal.** Each event of a group has a number, and each member receives the events of a group in that order. A commit or a welcome reaches a member only after the member has confirmed every earlier event of the group.
+
+**Steps**
+1. Change `src/groups/events.ts`: `append` gives each event of a group the next number, which increases by one in the order of acceptance. Each group has its own numbers.
+2. `deliverable` gives the pending events of a member that the gateway can send now, in the order of the group and of the number. It stops at the first commit or welcome of a group whose earlier events are not confirmed, and it stops when the member has `inFlight` events without a receipt.
+3. Create `src/groups/delivery.ts` with `deliverGroupEvents`. It takes the events of `deliverable` and sends each one as an `event` frame with the keys `group_id`, `number`, `kind`, `epoch`, `sender` and `payload`. It gives the number of sent events.
+4. `confirm` removes the pending event of the member and lets `deliverable` give the next events of the group. An event that was sent and has no receipt after `RECEIPT_TIMEOUT_SECONDS` is sent again at the next delivery.
+5. `sweep` removes a commit when every member of its epoch has confirmed it or has been removed. The events of a member without a session stay in the store.
+6. Change `src/server.ts`: the handler of the frame `receipt` confirms the event with its `group_id` and `number`, and the gateway delivers the events of a member when its session opens and after each accepted event.
+
+**Tests**
+
+| Test name | File | Asserts |
+| --- | --- | --- |
+| `ENC-78: the events of a group are numbered in order` | `tests/group-events.test.ts` | Three accepted events of one group have the numbers 1, 2 and 3, and the first event of another group has the number 1. |
+| `ENC-79: a member receives the events in the order of their numbers` | same | A member with three pending message events receives them in the order 1, 2 and 3. |
+| `ENC-80: a barrier waits for the confirmation of the earlier events` | same | A member with a pending message 1 and a pending commit 2 receives the message 1 only, and after the receipt for 1 it receives the commit 2. |
+| `ENC-81: an event after a commit waits for the commit` | same | A member with a pending commit 1 and a pending message 2 receives neither until the receipt for the commit 1 arrives. |
+| `ENC-82: a commit stays until every member confirms it` | same | A commit for two members stays in the store after the first receipt, and after the second receipt `ofGroup` gives an empty list. |
+
+**Acceptance**
+
+```sh
+bun test tests/group-events.test.ts
+bun run check
+```
+
+Expected: `5 pass`, `0 fail`; exit code 0
+
+**Done when**
+- [ ] A receipt for an event that is not pending is ignored.
+- [ ] The events of two groups are independent: a barrier of one group does not hold the events of another group.
+
+### M1-S3-T10 Send the pending changes of a group
+
+- Size: medium
+- Depends on: M1-S3-T08
+- Implements: ENC-67, ENC-68, ENC-69, ENC-70, ENC-71, ENC-72, ENC-73
+- Read: docs/specs/encryption/end-to-end-encryption.md section 4.7 "The pending changes of a group"
+- Files: create `src/groups/sync.ts`; change `src/groups/frames.ts`; change `src/server.ts`; create `tests/group-sync.test.ts`
+- Gives:
+  - `PendingChanges` in `src/groups/sync.ts`: `interface PendingChanges { additions: MemberRef[]; removals: number[] }`
+  - `pendingChanges` in `src/groups/sync.ts`: `pendingChanges(group: Group, devices: DeviceReader, clock: Clock, idleDays: number): Promise<PendingChanges>`
+  - `sendGroupSync` in `src/groups/sync.ts`: `sendGroupSync(group: Group, changes: PendingChanges, sessions: Sessions): number`
+- Uses: none
+
+**Goal.** The members of a group do not always equal the client devices that the group permits. The gateway tells the members which devices they must add and which leaves they must remove.
+
+**Steps**
+1. Create `src/groups/sync.ts` with `PendingChanges`, `pendingChanges` and `sendGroupSync`. `pendingChanges` computes the client devices that the group permits and does not have: the client devices of the account for `device` and for `service`, and the client devices of both accounts for `conversation`.
+2. `pendingChanges` computes the leaves of the members that the group must remove: a member whose device is no longer registered, and a client device whose `lastSeenAt` is more than `idleDays` days old.
+3. `sendGroupSync` sends the frame `group_sync` to every open session of the members of the group. The frame has the keys `group_id`, `epoch`, `additions` and `removals`, and an addition is an object with the keys `account` and `device_id`.
+4. Change `src/groups/frames.ts`: the gateway sends a `group_sync` frame to each member of a group when the pending changes of the group change. After a commit that adds a member, it names the new member in a `group_sync` frame to the other members.
+5. Change `src/server.ts`: the function of a removed device closes the sessions of the device with `closeCodes.forbidden`, computes the pending changes of each group of the device and sends the `group_sync` frames. A removed device receives no group event from then on.
+6. The `sweep` of the gateway computes the pending changes of each group and sends the `group_sync` frames when they differ from the last sent frames.
+
+**Tests**
+
+| Test name | File | Asserts |
+| --- | --- | --- |
+| `ENC-71: the sync frame names the permitted devices that the group does not have` | `tests/group-sync.test.ts` | A `device` group of `a1` with one member, after the registration of a second client device of `a1`, sends a `group_sync` frame with one addition and an empty list of removals. |
+| `ENC-72: the sync frame names the leaves that the group must remove` | same | After the removal of a device that is a member of the group, the `group_sync` frame has the leaf of the device in `removals`. |
+| `ENC-69: a device without a session for 30 days is a removal` | same | With a manual clock, a member device whose `lastSeenAt` is 31 days old is in `removals`, and a device that is 29 days old is not. |
+| `ENC-67: a removed device receives no group event` | same | After the removal of a device, its session is closed with code 4403 and no `event` frame arrives on it. |
+| `ENC-68: a removed device is added to the removals of each of its groups` | same | A device that is a member of a `device` group and of a `service` group is in the `removals` of both groups after its removal. |
+| `ENC-70: a change of the pending changes sends a sync frame` | same | A `group_sync` frame is sent to the member when a second device registers, and no second frame is sent when nothing changes. |
+| `ENC-73: a commit that adds a member names it in a sync frame` | same | After a commit that adds a device, the other member receives a `group_sync` frame whose `additions` has the new device and whose `removals` is empty. |
+
+**Acceptance**
+
+```sh
+bun test tests/group-sync.test.ts
+bun run check
+```
+
+Expected: `7 pass`, `0 fail`; exit code 0
+
+**Done when**
+- [ ] A notifier is never an addition, because it holds no key and belongs to no group.
+- [ ] The gateway sends a `group_sync` frame only when the additions or the removals differ from the last frame.
+
+### M1-S3-T11 Mark a broken group and add the demonstration
+
+- Size: medium
+- Depends on: M1-S3-T09, M1-S3-T10
+- Implements: ENC-83, ENC-84, ENC-85
+- Read: docs/specs/encryption/end-to-end-encryption.md section 4.9 "A broken group"
+- Files: change `src/groups/groups.ts`; change `src/groups/frames.ts`; create `scripts/demo-s3.ts`; create `tests/group-broken.test.ts`
+- Gives: none
+- Uses: none
+
+**Goal.** A member that finds a commit invalid reports it, and the gateway marks the group as broken. The members create a new group in its place, and a script shows the life of a group.
+
+**Steps**
+1. Change `src/groups/frames.ts`: the handler of the frame `commit_invalid` reads the field `group_id` and marks the group as broken when the member of the session is a member of the group.
+2. Change `src/groups/groups.ts`: a broken group takes no commit and no application message. The handler of `commit` answers an `error` frame with the code `conflict` and the status 409 for a broken group, and the handler of an application message uses the same check.
+3. `create` accepts a new group of the same kind, accounts and service when the group of that purpose is broken. It removes the broken group and its pending events, and the new group starts at epoch 0.
+4. Create `scripts/demo-s3.ts`. The script starts a test gateway, registers two client devices of the account `a1` with key packages, opens a session for each device, and creates the device group of `a1` from the first device.
+5. The script adds the second device with a commit and prints `group at epoch 1 with 2 members`. The second device joins with the welcome of its `event` frame and prints `member joined from welcome`. The first device removes the second with a commit and prints `group at epoch 2 with 1 member`.
+6. The script marks the group as broken with a `commit_invalid` frame, creates a new group in its place, prints `group replaced`, and stops the gateway.
+
+**Tests**
+
+| Test name | File | Asserts |
+| --- | --- | --- |
+| `ENC-83: a commit_invalid frame marks the group as broken` | `tests/group-broken.test.ts` | A member that sends a `commit_invalid` frame with the identifier of its group makes the stored group broken. |
+| `ENC-84: a broken group takes no commit` | same | After the group is broken, a `commit` frame for the group gets an `error` frame with the code `conflict`, and the stored group still has its epoch. |
+| `ENC-85: a new group replaces a broken group` | same | A `create_group` frame with the same kind and accounts and a new identifier is accepted while the group is broken, and the broken group is gone. |
+
+**Acceptance**
+
+```sh
+bun test tests/group-broken.test.ts
 bun run scripts/demo-s3.ts
 bun run check
 ```
 
-Expected: `1 pass`, `0 fail`; `web push notification sent for topic alerts`; exit code 0.
+Expected: `3 pass`, `0 fail`; `group replaced`; exit code 0
 
 **Done when**
-- [ ] `scripts/demo-s3.ts` writes no token and no secret.
-- [ ] `scripts/demo-s3.ts` prints no endpoint of a subscription.
-- [ ] The audit test reads the events from the logger and not from the store.
+- [ ] A member that is not a member of the group cannot mark it as broken.
+- [ ] `scripts/demo-s3.ts` writes no token, no key and no secret.
 
 ## Carried
 
@@ -627,20 +585,20 @@ None.
 
 ```sh
 bun run check
-bun test tests/history.test.ts tests/key-handover.test.ts tests/push-service.test.ts tests/apns.test.ts tests/fcm.test.ts tests/webpush-endpoint.test.ts tests/webpush.test.ts tests/webpush-results.test.ts tests/push-retries.test.ts tests/metrics.test.ts tests/audit.test.ts
+bun test tests/key-packages.test.ts tests/key-package-pool.test.ts tests/key-package-directory.test.ts tests/groups.test.ts tests/group-kinds.test.ts tests/commits.test.ts tests/commit-proposals.test.ts tests/commit-accept.test.ts tests/group-events.test.ts tests/group-sync.test.ts tests/group-broken.test.ts
 ```
 
-Expected: exit code 0; `0 fail`.
+Expected: exit code 0; `0 fail`
 
 ## Demonstration
 
-A person runs the script of the sprint and watches a push notification reach the test provider for APNs and for Web Push.
+A person runs the script of the sprint and watches a group from its creation to its replacement.
 
 ```sh
 bun run scripts/demo-s3.ts
 ```
 
-Expected: `push notification sent for topic alerts`, `web push notification sent for topic alerts`, `push_sent_total{platform="apns"} 1` and `push_sent_total{platform="webpush"} 1`.
+Expected: `group at epoch 1 with 2 members`, `member joined from welcome`, `group at epoch 2 with 1 member` and `group replaced`
 
 ## Skills
 
@@ -649,14 +607,14 @@ Sprint list: none
 
 | Task | Skills | Why |
 | --- | --- | --- |
-| M1-S3-T01 | none | The history is a plain module over the store. |
-| M1-S3-T02 | none | The key handover extends the history module. |
-| M1-S3-T03 | none | The push payload and the push service are plain modules. |
-| M1-S3-T04 | none | The APNs adapter uses the built-in HTTP/2 client and cryptography. |
-| M1-S3-T05 | none | The FCM adapter uses the built-in HTTP/2 client and cryptography. |
-| M1-S3-T06 | none | The endpoint check and the subscription check are plain functions. |
-| M1-S3-T06b | none | The adapter sends through the `web-push` package and adds no other library. |
-| M1-S3-T06c | none | The answer mapping and the Topic rule are plain code over the package. |
-| M1-S3-T07 | none | The retries extend the push service. |
-| M1-S3-T08 | none | The metrics are a plain module with counters and gauges. |
-| M1-S3-T09 | none | The audit test and the demonstration script need no skill. |
+| M1-S3-T01 | none | The check of a key package uses the decoders and the encoders of the MLS package. |
+| M1-S3-T02 | none | The pool is a plain module over the store. |
+| M1-S3-T03 | none | The directory is a plain route over the pool. |
+| M1-S3-T04 | none | The group record is a plain module over the store. |
+| M1-S3-T05 | none | The rule of one group for each purpose is a lookup in the store. |
+| M1-S3-T06 | none | The commit is read with the message decoder of the MLS package. |
+| M1-S3-T07 | none | The proposals are plain checks over the key packages and the group. |
+| M1-S3-T08 | none | The events of a commit are plain records over the store. |
+| M1-S3-T09 | none | The order of the events is a plain function over the pending events. |
+| M1-S3-T10 | none | The pending changes are a plain computation over the group and the devices. |
+| M1-S3-T11 | none | The broken group and the demonstration script need no skill. |

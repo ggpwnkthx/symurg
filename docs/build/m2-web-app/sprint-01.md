@@ -1,366 +1,399 @@
-# M2-S1 The web app and its notifications
+# M2-S1 The web app and its sign-in
 
 Milestone: M2 web app
 Sprint: M2-S1
-Depends on: M1-S3
-Requirements: WEB 1-27
-Specifications: docs/specs/web-app/web-app.md
-Tasks: 7
+Depends on: M1-S5
+Requirements: WEB 1-18, 20-21, 23-39; SEC 33-35
+Specifications: docs/specs/web-app/web-app.md, docs/specs/security/security-controls.md
+Tasks: 8
 New dependencies: none
 
 ## Goal
 
-A person opens the web app on a phone, grants the notification permission and receives a push notification.
-The gateway serves the files of the web app, and the page registers the device for Web Push.
-The service worker shows a notification for every push message.
+The gateway serves the files of the web app and signs the person in with the authorization code flow of the token issuer.
+The page shows its state, asks for the notification permission from a tap, subscribes and registers a notifier.
+The service worker shows a notification for every push, and a script shows a notification from a publish request.
 
 ## Prerequisites
 
-The sprint M1-S3 is merged, and its tests pass.
+The sprint M1-S5 is merged, and its tests pass.
 
 ```sh
 bun install
 bun run check
 ```
 
-Expected: exit code 0; exit code 0.
+Expected: exit code 0; exit code 0
 
 ## Deliveries
 
-- D1: The gateway serves the page, the manifest, the service worker, the icons and the VAPID public key (M2-S1-T01, M2-S1-T01b)
-- D2: The page shows the install steps and its state, and it asks for the permission from a tap (M2-S1-T02, M2-S1-T03)
-- D3: The page subscribes, registers the device with its key pair and shows the answer of the gateway (M2-S1-T04)
-- D4: The service worker shows a notification for every push, and the script shows a notification from a publish request (M2-S1-T05, M2-S1-T06)
+- D1: The gateway serves the page, the manifest, the service worker, the icons and the VAPID public key (M2-S1-T01, M2-S1-T06)
+- D2: The page shows its state and asks for the permission from a tap (M2-S1-T02, M2-S1-T03)
+- D3: The page subscribes and registers the device with the cookie of its sign-in session (M2-S1-T04, M2-S1-T08)
+- D4: The service worker shows a notification for every push (M2-S1-T05)
+- D5: The gateway signs the person in and keeps the connection token in memory (M2-S1-T07)
+- D6: The demonstration script shows a notification from a publish request (M2-S1-T08)
 
 ## Tasks
 
-### M2-S1-T01 Create the files of the web app
+### M2-S1-T01 Create the manifest and the icons
 
 - Size: medium
 - Depends on: none
 - Implements: WEB-4, WEB-5
-- Read: docs/specs/web-app/web-app.md section 4.1 "The files of the web app"
-- Files: create `web/index.html`; create `web/manifest.json`; create `web/sw.js`; create `web/icons/icon-192.png`; create `web/icons/icon-512.png`; create `tests/web-app-manifest.test.ts`
+- Read: docs/specs/web-app/web-app.md section 4.1 "The files of the web app"; docs/specs/web-app/web-app.md section 4.3 "The Home Screen on iOS"
+- Files: create `src/webapp/public/manifest.json`; create `src/webapp/public/icons/icon-192.png`; create `src/webapp/public/icons/icon-512.png`; create `scripts/make-icons.ts`; create `tests/webapp-manifest.test.ts`
 - Gives: none
 - Uses: none
 
-**Goal.** The repository holds the page, the web app manifest, the service worker and the two icons. The manifest makes a Home Screen web app on iOS.
+**Goal.** The web app has a manifest that makes it a Home Screen web app. It has two icons of the sizes that a Home Screen needs.
 
 **Steps**
-1. Create `web/manifest.json` with `name` `Symurg`, `short_name` `Symurg`, `start_url` `/`, `scope` `/`, `display` `standalone` and `icons`. Each icon has `src`, `sizes`, `type` `image/png` and `purpose` `any`, for `/icons/icon-192.png` with `192x192` and for `/icons/icon-512.png` with `512x512`.
-2. Create `web/icons/icon-192.png` and `web/icons/icon-512.png` with one `bun -e` command that writes an 8-bit RGBA PNG of one colour with `node:zlib` and a CRC table.
-3. Create `web/sw.js` as a classic script: the `install` listener calls `self.skipWaiting()` and the `activate` listener calls `self.clients.claim()`.
-4. Create `web/index.html`. Its head sets the character set `utf-8`, the viewport `width=device-width, initial-scale=1` and a `link` element with `rel` `manifest` and `href` `/manifest.json`.
-5. The body of `web/index.html` holds a paragraph with the id `message`, an ordered list with the id `steps`, an input with the id `token` and a button with the id `control` and the text `Enable notifications`. The list, the input and the button start hidden. The input has a `placeholder` with the text `Connection token`.
-6. The list `#steps` has the items `Tap the Share button of Safari.`, `Tap Add to Home Screen.` and `Open the web app from the Home Screen.`
+1. Create `src/webapp/public/manifest.json`. The manifest has `name` `Symurg`, `short_name` `Symurg`, `display` `standalone`, `start_url` `/` and `scope` `/`.
+2. The manifest has two icons with `purpose` `any`: `/icons/icon-192.png` of 192 by 192 pixels and `/icons/icon-512.png` of 512 by 512 pixels.
+3. Create `scripts/make-icons.ts`. The script writes the two PNG files with the built-in compression of the runtime, and it keeps each file small.
+4. Run the script one time to create `src/webapp/public/icons/icon-192.png` and `src/webapp/public/icons/icon-512.png`.
 
 **Tests**
 
 | Test name | File | Asserts |
 | --- | --- | --- |
-| `WEB-4: the manifest has display standalone, start_url and scope` | `tests/web-app-manifest.test.ts` | The parsed `web/manifest.json` has `display` `standalone`, `start_url` `/` and `scope` `/`. |
-| `WEB-5: the manifest has a name and two PNG icons` | same | The manifest has `name`, `short_name` and two icons with `type` `image/png` and `purpose` `any`. |
-| `WEB-5: the icon files are PNG images of the declared sizes` | same | The bytes 16 to 23 of `web/icons/icon-192.png` hold the width 192 and the height 192, and the bytes of `web/icons/icon-512.png` hold 512 and 512. |
+| `WEB-4: the manifest is standalone with the start URL /` | `tests/webapp-manifest.test.ts` | The manifest has `display` `standalone`, `start_url` `/` and `scope` `/`. |
+| `WEB-5: the manifest has its name and two icons` | same | The manifest has `name`, `short_name` and two icons with `purpose` `any`, and the two files are PNG images of 192 and 512 pixels. |
 
 **Acceptance**
 
 ```sh
-bun test tests/web-app-manifest.test.ts
+bun test tests/webapp-manifest.test.ts
 bun run check
 ```
 
-Expected: `3 pass`, `0 fail`; exit code 0.
+Expected: `2 pass`, `0 fail`; exit code 0
 
 **Done when**
-- [ ] `web/manifest.json` has no member other than `name`, `short_name`, `start_url`, `scope`, `display` and `icons`.
-- [ ] `web/index.html` has no script.
+- [ ] The manifest is served with the content type `application/manifest+json`.
+- [ ] The icons hold no text and no personal data.
 
-### M2-S1-T01b Serve the files of the web app
-
-- Size: medium
-- Depends on: M1-S1-T02, M1-S1-T05, M1-S1-T09, M1-S3-T09, M2-S1-T01
-- Implements: WEB-1, WEB-2, WEB-3
-- Read: docs/specs/web-app/web-app.md section 4.1 "The files of the web app"
-- Files: change `src/session/upgrade.ts`; create `src/web-app/routes.ts`; change `src/app.ts`; create `tests/web-app-files.test.ts`
-- Gives:
-  - `isEncrypted` in `src/session/upgrade.ts`: `isEncrypted(req: Request, address: string, config: Config): boolean`
-  - `webAppRoutes` in `src/web-app/routes.ts`: `webAppRoutes(config: Config): Route[]`
-- Uses:
-  - `Route` in `src/http/router.ts`: `interface Route { method: string; path: string; handler: (req: Request, params: Params, address: string) => Promise<Response> }` (M1-S1-T05)
-  - `checkUpgrade` in `src/session/upgrade.ts`: `checkUpgrade(req: Request, address: string, config: Config, limiter: ConnectionLimiter): Outcome<true>` (M1-S1-T09)
-  - `startTestGateway` in `tests/harness.ts`: `startTestGateway(env?: Record<string, string>, extraRoutes?: Route[], lines?: string[], transport?: WebPushTransport): Promise<TestGateway>` (M1-S3-T09)
-
-**Goal.** The gateway serves each file of the web app at its path with its content type, on an encrypted connection only. It also gives the VAPID public key to the page.
-
-**Steps**
-1. Change `src/session/upgrade.ts`: add `isEncrypted(req, address, config)`, which is true for an `https` URL and for a request with the header `X-Forwarded-Proto: https` from an address in `config.trustedProxies`. `checkUpgrade` uses it for its own check.
-2. Create `src/web-app/routes.ts` with `webAppRoutes`. It gives one route for each path of the table: `/`, `/manifest.json`, `/sw.js`, `/icons/icon-192.png`, `/icons/icon-512.png` and `/vapid-public-key.json`.
-3. Each route reads its file from the directory `web` below the root of the repository, which it finds with `import.meta.dir`. It answers with the bytes of the file and the content type of the table: `text/html`, `application/manifest+json`, `text/javascript`, `image/png` and `application/json`.
-4. A request for which `isEncrypted` is false gets status 403 with `{"error":"forbidden"}` and no file content.
-5. The route of `/vapid-public-key.json` answers `{"public_key": config.vapidPublicKey}`, and status 404 with `{"error":"not_found"}` when the key is null.
-6. Change `src/app.ts`: add `webAppRoutes(config)` to the routes of the router.
-
-**Tests**
-
-| Test name | File | Asserts |
-| --- | --- | --- |
-| `WEB-1: each file of the table is served with its content type` | `tests/web-app-files.test.ts` | A `GET` request to each of the six paths with the header `X-Forwarded-Proto: https` gets status 200 and the content type of the table. |
-| `WEB-2: the VAPID public key is served` | same | The answer of `/vapid-public-key.json` is a JSON object whose `public_key` equals the `VAPID_PUBLIC_KEY` of the environment. |
-| `WEB-3: a plain connection gets 403` | same | With no trusted proxy and no `X-Forwarded-Proto` header, a `GET` request to `/` gets status 403 and the body `{"error":"forbidden"}`. |
-
-**Acceptance**
-
-```sh
-bun test tests/web-app-files.test.ts
-bun run check
-```
-
-Expected: `3 pass`, `0 fail`; exit code 0.
-
-**Done when**
-- [ ] `src/web-app/routes.ts` names no path outside the six paths of the table.
-- [ ] `webAppRoutes` reads no file for a request that is not encrypted.
-
-### M2-S1-T02 Show the install steps and the state of the page
+### M2-S1-T02 Show the state of the page
 
 - Size: medium
 - Depends on: M2-S1-T01
-- Implements: WEB-6, WEB-7, WEB-8, WEB-9, WEB-10, WEB-11, WEB-13
-- Read: docs/specs/web-app/web-app.md section 4.2 "The Home Screen on iOS"; docs/specs/web-app/web-app.md section 4.3 "The states of the page"
-- Files: change `web/index.html`; create `tests/web-app-page.ts`; create `tests/web-app-state.test.ts`
+- Implements: WEB-6, WEB-7, WEB-8, WEB-9, WEB-10, WEB-11, WEB-13, WEB-38
+- Read: docs/specs/web-app/web-app.md section 4.3 "The Home Screen on iOS"; docs/specs/web-app/web-app.md section 4.4 "The states of the page"
+- Files: create `src/webapp/public/index.html`; create `src/webapp/public/app.js`; create `tests/webapp-page.ts`; create `tests/webapp-state.test.ts`
 - Gives:
-  - `WebApp` in `tests/web-app-page.ts`: `type WebApp = Record<string, (...args: never[]) => unknown>`
-  - `Element` in `tests/web-app-page.ts`: `interface Element { textContent: string; hidden: boolean; value: string }`
-  - `PageHarness` in `tests/web-app-page.ts`: `interface PageHarness { webApp: WebApp; window: Record<string, unknown>; navigator: Record<string, unknown>; notification: { permission: string; requests: number }; elements: Record<string, Element>; calls: { register: unknown[][]; fetch: unknown[][] } }`
-  - `loadPage` in `tests/web-app-page.ts`: `loadPage(): PageHarness`
+  - `PageOptions` in `tests/webapp-page.ts`: `interface PageOptions { userAgent?: string; platform?: string; touchPoints?: number; standalone?: boolean; pushApi?: boolean; permission?: string; session?: boolean; vapidKey?: string; subscription?: unknown; registrationStatus?: number }`
+  - `TestPage` in `tests/webapp-page.ts`: `interface TestPage { load(): Promise<void>; state(): string; message(): string; control(): string | null; tap(): Promise<void>; requests(): TestPageRequest[] }`
+  - `TestPageRequest` in `tests/webapp-page.ts`: `interface TestPageRequest { path: string; method: string; headers: Record<string, string>; body: string }`
+  - `startTestPage` in `tests/webapp-page.ts`: `startTestPage(options: PageOptions): Promise<TestPage>`
 - Uses: none
 
-**Goal.** The page finds out whether it is a Home Screen web app, whether the browser has the Push API and what the permission is. It shows the steps for the Home Screen or the message and the control of its state.
+**Goal.** The page finds its state from the browser, the Home Screen and the sign-in session. It shows the message and the control of that state.
 
 **Steps**
-1. Add an inline classic script to `web/index.html`. The script sets `window.webApp` to an object with `isIos`, `isInstalled`, `hasPushApi`, `pageState`, `render` and `start`, and it calls `start()` on the `load` event of `window`.
-2. `isIos` is true when the User-Agent string contains `iPhone`, `iPad` or `iPod`, and when `navigator.platform` is `MacIntel` and `navigator.maxTouchPoints` is above 1. `isInstalled` is true when `navigator.standalone` is true or `window.matchMedia("(display-mode: standalone)").matches` is true.
-3. `hasPushApi` is true when `Notification` is defined, `navigator.serviceWorker` exists and `PushManager` exists in `window`.
-4. `pageState(input)` gives the name of the first state of the table whose condition is true, or an empty string when no condition is true. The input has `ios`, `installed`, `pushApi`, `permission` and `status`.
-5. `render(state)` puts the message of the state into the element `message`, shows the element `control` only in the states `ready`, `token` and `failed`, shows the element `token` in the states `ready`, `token` and `failed`, and shows the element `steps` only in `install`.
-6. The element `control` has the text `Enable notifications`.
-7. `start()` calls `navigator.serviceWorker.register("/sw.js", { scope: "/" })` and `fetch("/vapid-public-key.json")`. When both have answered and `fetch` gave status 200, it reads `Notification.permission` and calls `render` with the state of the page.
-8. Create `tests/web-app-page.ts` with `loadPage`. It reads the script of `web/index.html`, runs it with `new Function` and stubs for `window`, `navigator`, `document`, `fetch`, `Notification`, `localStorage` and `crypto`. The stub of `crypto` has `getRandomValues` and `randomUUID` and no `subtle`.
+1. Create `src/webapp/public/index.html`. The head links the manifest at `/manifest.json`, the page has one element for the message and one button, and it loads the script `/app.js`.
+2. Create `src/webapp/public/app.js`. The script finds iOS in the User-Agent string, and it treats `navigator.platform` `MacIntel` with more than one touch point as iOS.
+3. The page treats the web app as installed if `navigator.standalone` is true or the media query `(display-mode: standalone)` matches.
+4. A browser has the Push API if `Notification` is defined, `navigator.serviceWorker` exists and `PushManager` exists in `window`.
+5. The page uses the first row of table 2 of the web app specification whose condition is true: `install`, `unsupported`, `signin`, `denied`, `ready`. It shows the message of the row, and the control of the row: none for `install`, `unsupported` and `denied`, `Sign in` for `signin`, and `Enable notifications` for `ready`.
+6. The page shows the control `Enable notifications` only after the service worker is registered with the scope `/` and the VAPID public key is loaded from `/vapid-public-key.json`.
+7. Create `tests/webapp-page.ts` with `PageOptions`, `TestPageRequest`, `TestPage` and `startTestPage`. The helper loads the page and its script with fake browser objects, so a test sets the user agent, the permission and the answers of the gateway.
 
 **Tests**
 
 | Test name | File | Asserts |
 | --- | --- | --- |
-| `WEB-6: the page links the manifest and registers the worker` | `tests/web-app-state.test.ts` | The head of `web/index.html` has a `link` element with `rel` `manifest` and `href` `/manifest.json`, and after `start()` the calls hold `register` with `/sw.js` and `{ scope: "/" }`. |
-| `WEB-7: the web app is installed in standalone mode` | same | `isInstalled()` is true with `navigator.standalone` true, true when the media query matches, and false with neither. |
-| `WEB-8: a tab on iOS shows the install steps` | same | With an iPhone User-Agent, `navigator.standalone` false and the Push API, `render` shows `Add this website to your Home Screen, then open it from there.`, hides `control` and shows `steps`. |
-| `WEB-8: a tab on an iPad shows the install steps` | same | With a Macintosh User-Agent, `navigator.platform` `MacIntel`, `navigator.maxTouchPoints` 5 and `navigator.standalone` false, `isIos()` is true and `render` shows `Add this website to your Home Screen, then open it from there.` and hides `control`. |
-| `WEB-9: a browser without the Push API shows no control` | same | With `Notification` undefined, `render` shows `This browser cannot receive push notifications.` and hides `control`. |
-| `WEB-10: the state ready shows the control and the token field` | same | With the Push API and the permission `default`, `render` shows `Tap Enable notifications. Your device then asks for the permission.`, shows `control` with the text `Enable notifications` and shows `token`. |
-| `WEB-11: the control waits for the worker and the key` | same | With a pending `register` and a pending `fetch`, `control` is hidden, and after both resolve `control` is shown. |
-| `WEB-13: the state denied shows no control` | same | With the permission `denied`, `render` shows `Notifications are off. Turn them on in Settings.` and hides `control`. |
+| `WEB-6: the page links its manifest and registers the service worker` | `tests/webapp-state.test.ts` | The head of the page has a link to `/manifest.json`, and the script calls the registration of the service worker with `/sw.js` and the scope `/`. |
+| `WEB-7: an installed web app on iOS is not in the state install` | same | With an iPhone user agent and `standalone` true, the state is `signin`, and the message is not the install message. |
+| `WEB-8: iOS outside the Home Screen shows the install steps` | same | With an iPhone user agent and `standalone` false, the state is `install`, the message is `Add this website to your Home Screen, then open it from there.` and there is no control. |
+| `WEB-9: a browser without the Push API is unsupported` | same | Without `PushManager`, the state is `unsupported`, the message is `This browser cannot receive push notifications.` and there is no control. |
+| `WEB-38: a page without a sign-in session shows the sign-in control` | same | Without a session, the state is `signin`, the message is `Sign in to receive notifications.` and the control is `Sign in`. |
+| `WEB-13: the permission denied shows the message and no control` | same | With the permission `denied`, the state is `denied`, the message is `Notifications are off. Turn them on in Settings.` and there is no control. |
+| `WEB-10: the permission default shows the control and the message` | same | With a session and the permission `default`, the state is `ready`, the control is `Enable notifications` and the message is `Tap Enable notifications. Your device then asks for the permission.` |
+| `WEB-11: the control appears after the service worker and the key` | same | While the answer of `/vapid-public-key.json` is pending, the control is absent, and after the answer the state is `ready`. |
 
 **Acceptance**
 
 ```sh
-bun test tests/web-app-state.test.ts
+bun test tests/webapp-state.test.ts
 bun run check
 ```
 
-Expected: `8 pass`, `0 fail`; exit code 0.
+Expected: `8 pass`, `0 fail`; exit code 0
 
 **Done when**
-- [ ] `web/index.html` loads no script from another path.
-- [ ] `start()` asks for no permission.
+- [ ] The script of the page holds no inline script, so the content security policy of the page needs no exception.
+- [ ] The page sends no request besides the registration of the service worker and the VAPID public key before a tap.
 
-### M2-S1-T03 Ask for the permission and subscribe to push
+### M2-S1-T03 Ask for the permission from a tap
 
 - Size: small
 - Depends on: M2-S1-T02
 - Implements: WEB-12, WEB-15, WEB-16
-- Read: docs/specs/web-app/web-app.md section 4.4 "The permission, the subscription and the registration"
-- Files: change `web/index.html`; create `tests/web-app-subscribe.test.ts`
+- Read: docs/specs/web-app/web-app.md section 4.5 "The permission, the subscription and the registration"
+- Files: change `src/webapp/public/app.js`; create `tests/webapp-subscribe.test.ts`
 - Gives: none
-- Uses:
-  - `loadPage` in `tests/web-app-page.ts`: `loadPage(): PageHarness` (M2-S1-T02)
+- Uses: none
 
-**Goal.** A tap on the control asks for the notification permission and then subscribes to push with the VAPID public key of the gateway. A subscription that the browser refuses or that has expired is replaced.
+**Goal.** The page asks for the notification permission only from a tap on its control. It then subscribes with the VAPID public key of the gateway and replaces a subscription that the browser refuses or that has expired.
 
 **Steps**
-1. Change `web/index.html`: add `subscribe` and `onTap` to `window.webApp`. The click handler of the element `control` calls `onTap`, and `onTap` calls `Notification.requestPermission()` as its first statement.
-2. When the answer of `requestPermission` is `granted`, `onTap` calls `subscribe()` and then `render`. When the answer is `denied`, `onTap` calls `render` with the state of a denied permission.
-3. `subscribe()` decodes the `public_key` of the answer of `/vapid-public-key.json` from base64url into a `Uint8Array` with `atob`. It calls `registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })` and gives the subscription.
-4. `subscribe()` first calls `pushManager.getSubscription()`. A subscription whose `expirationTime` is a number below `Date.now()` is removed with `unsubscribe()` before the new `subscribe` call.
-5. When `pushManager.subscribe` rejects, `subscribe()` removes the subscription of `getSubscription()` with `unsubscribe()` and calls `pushManager.subscribe` again, one time.
-6. No other function of the script calls `Notification.requestPermission`.
+1. Change `src/webapp/public/app.js`: a tap on the control `Enable notifications` calls the request of the permission. The page asks for the permission only from that tap.
+2. If the browser grants the permission, the page subscribes with `userVisibleOnly` true and the VAPID public key of the gateway as the application server key.
+3. If the browser refuses the subscription, or if the subscription has an `expirationTime` in the past, the page removes the subscription and subscribes again.
+4. The page keeps its device identifier in the local storage of the browser. It generates the identifier on the first open, and the identifier matches `[A-Za-z0-9_-]{8,64}`.
 
 **Tests**
 
 | Test name | File | Asserts |
 | --- | --- | --- |
-| `WEB-12: the permission is asked only from a tap` | `tests/web-app-subscribe.test.ts` | After `start()` and a `render`, `notification.requests` is 0, and after `onTap()` it is 1. |
-| `WEB-15: the subscription has the options of the gateway` | same | The recorded options of `pushManager.subscribe` have `userVisibleOnly` true and an `applicationServerKey` whose bytes equal the bytes of the `public_key` of the stub answer. |
-| `WEB-16: an expired subscription is replaced` | same | With a subscription whose `expirationTime` is 1000 and a clock at 2000, the stub records 1 call of `unsubscribe` and a `subscribe` call with the endpoint `https://push.example/new`. |
-| `WEB-16: a refused subscription is replaced` | same | When the first `pushManager.subscribe` rejects with `InvalidStateError`, the stub records 1 call of `unsubscribe` and a second `subscribe` call. |
+| `WEB-12: the permission is requested only from a tap` | `tests/webapp-subscribe.test.ts` | Without a tap the page does not call the request of the permission, and after a tap on `Enable notifications` it calls it one time. |
+| `WEB-15: the subscription uses the VAPID key of the gateway` | same | The options of the subscription have `userVisibleOnly` true and the application server key of `/vapid-public-key.json`. |
+| `WEB-16: a refused subscription is replaced` | same | When the browser refuses the subscription one time, the page calls `unsubscribe` one time and subscribes again, and it registers the second subscription. |
+| `WEB-16: an expired subscription is replaced` | same | With a subscription whose `expirationTime` is in the past, the page removes it and subscribes again. |
 
 **Acceptance**
 
 ```sh
-bun test tests/web-app-subscribe.test.ts
+bun test tests/webapp-subscribe.test.ts
 bun run check
 ```
 
-Expected: `4 pass`, `0 fail`; exit code 0.
+Expected: `4 pass`, `0 fail`; exit code 0
 
 **Done when**
-- [ ] `web/index.html` calls `Notification.requestPermission` only in `onTap`.
-- [ ] The page decodes the application server key without `crypto.subtle`.
+- [ ] The page shows no permission request of its own before the tap.
+- [ ] The device identifier is generated in the browser and is not derived from the account.
 
-### M2-S1-T04 Register the device with its key pair
+### M2-S1-T04 Register the notifier of the page
 
 - Size: medium
 - Depends on: M2-S1-T03
-- Implements: WEB-14, WEB-17, WEB-18, WEB-19, WEB-20, WEB-21, WEB-22, WEB-23
-- Read: docs/specs/web-app/web-app.md section 4.4 "The permission, the subscription and the registration"
-- Files: change `web/index.html`; create `tests/web-app-register.test.ts`
+- Implements: WEB-14, WEB-17, WEB-18, WEB-20, WEB-21, WEB-23, WEB-39
+- Read: docs/specs/web-app/web-app.md section 4.5 "The permission, the subscription and the registration"; docs/specs/web-app/web-app.md section 4.4 "The states of the page"
+- Files: change `src/webapp/public/app.js`; create `tests/webapp-register.test.ts`
 - Gives: none
-- Uses:
-  - `loadPage` in `tests/web-app-page.ts`: `loadPage(): PageHarness` (M2-S1-T02)
+- Uses: none
 
-**Goal.** The page registers its device with the web push subscription, its device identifier and an X25519 public key that it generates itself. It shows the message of the answer of the gateway.
+**Goal.** Each time the page opens with the permission granted, it registers a notifier with the cookie of its sign-in session. The page holds no connection token.
 
 **Steps**
-1. Add `x25519` and `makeDeviceKeys` to `window.webApp`. `x25519(scalar, point)` is the Montgomery ladder of RFC 7748 over BigInt with the prime `2^255 - 19`: it clamps the scalar, reduces the point and gives 32 bytes. `makeDeviceKeys()` takes 32 random bytes from `crypto.getRandomValues` and gives the private key and the public key `x25519(privateKey, 9)` in base64url without padding.
-2. `deviceKeys()` reads the keys from `localStorage` under `symurg.device_keys`. When they are absent it calls `makeDeviceKeys()` and stores them. The same public key goes into every registration as long as the stored keys exist.
-3. `deviceId()` reads the identifier from `localStorage` under `symurg.device_id`. When it is absent it stores a new identifier from `crypto.randomUUID()`.
-4. `register(subscription)` sends `POST /v1/devices` with the header `Authorization` set to `Bearer` and the token of the element `token`, the header `Content-Type: application/json` and the body with `device_id`, `platform` `webpush`, `token` `subscription.toJSON()` and `public_key`. It gives the status of the answer.
-5. `start()`: when `Notification.permission` is `granted`, it calls `subscribe()` and then `register`, and it renders the state of the status. `onTap`: after a granted permission it does the same.
-6. The status 200 or 201 gives the state `on`, the status 401 the state `token`, and another status the state `failed`.
-7. In the states `token` and `failed` the page shows the element `token` and the element `control`. A tap on the control then calls `register` again with the token of the element, without a new permission request.
-8. The page reads the token from the element at each registration and stores no token.
+1. Change `src/webapp/public/app.js`: each time the page opens with the permission `granted`, and each time the permission becomes `granted`, the page subscribes and registers the device.
+2. The registration is a `POST` request to `/v1/webapp/registration` with the cookie of the sign-in session, the device identifier, the platform `webpush` and the subscription as the `token`. The request has no `Authorization` header.
+3. The page stores no connection token in the browser: not in a cookie that the page can read, not in the local storage and not in the page.
+4. If the gateway answers with status 200 or 201, the state is `on` and the message is `Notifications are on for this device.`. With another status, the state is `failed`, the message is `The registration failed. Try again.` and the control `Enable notifications` is shown.
+5. A tap on the control in the state `failed` registers the device again.
 
 **Tests**
 
 | Test name | File | Asserts |
 | --- | --- | --- |
-| `WEB-14: the page subscribes and registers on each open` | `tests/web-app-register.test.ts` | With the permission `granted`, `start()` records 1 call of `pushManager.subscribe` and 1 `POST` request to `/v1/devices`, and `onTap()` records a second `POST` request. |
-| `WEB-17: the registration carries the subscription` | same | The body of the request has `platform` `webpush` and a `token` with the `endpoint`, `keys.p256dh` and `keys.auth` of the stub subscription. |
-| `WEB-18: the registration carries the connection token` | same | The request has the header `authorization` with the value `Bearer token-marker-1` of the element `token`. |
-| `WEB-19: the device key pair is an X25519 key pair` | same | In the sandbox of `loadPage`, which has no `crypto.subtle`, `x25519` of the private key `77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a` and the base point gives `8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a`, the `public_key` of the request decodes to 32 bytes, and the second request has the same `public_key`. |
-| `WEB-20: the device identifier stays the same` | same | Two registrations have the same `device_id`, and it matches `[A-Za-z0-9_-]{8,64}`. |
-| `WEB-21: a registration with status 201 shows the state on` | same | With the answer status 201, `render` shows `Notifications are on for this device.` |
-| `WEB-22: a registration with status 401 shows the state token` | same | With the answer status 401, `render` shows `The connection token is not valid. Paste a new token.` and shows `token` and `control`, and `onTap()` sends a second `POST` request. |
-| `WEB-23: a registration with status 400 shows the state failed` | same | With the answer status 400, `render` shows `The registration failed. Try again.` and shows `token` and `control`, and `onTap()` sends a second `POST` request. |
+| `WEB-14: the page registers at each open with the permission granted` | `tests/webapp-register.test.ts` | Two opens of the page with the permission `granted` make two registration requests. |
+| `WEB-17: the registration carries the subscription` | same | The body of the registration has the platform `webpush` and the `token` with the `endpoint` and the `keys` of the subscription. |
+| `WEB-18: the registration uses the cookie and no Authorization header` | same | The request to `/v1/webapp/registration` has the cookie `__Host-session` and no `Authorization` header. |
+| `WEB-20: the device identifier stays the same` | same | The second registration has the same `device_id` as the first, and the gateway answers with status 200. |
+| `WEB-21: the state on shows its message` | same | With the answer 201, the state is `on` and the message is `Notifications are on for this device.` |
+| `WEB-23: a failed registration shows the control` | same | With the answer 400, the state is `failed`, the message is `The registration failed. Try again.` and the control is `Enable notifications`. A tap registers again. |
+| `WEB-39: the page stores no connection token` | same | The document, the cookies that the page can read and the local storage hold no token, and no request of the page has an `Authorization` header. |
 
 **Acceptance**
 
 ```sh
-bun test tests/web-app-register.test.ts
+bun test tests/webapp-register.test.ts
 bun run check
 ```
 
-Expected: `8 pass`, `0 fail`; exit code 0.
+Expected: `7 pass`, `0 fail`; exit code 0
 
 **Done when**
-- [ ] `web/index.html` calls no method of `crypto.subtle`.
-- [ ] The page stores no connection token in the local storage.
-
-**Common mistakes.** Do not use `crypto.subtle.generateKey` for the device key: iOS 16.4 has no X25519 in Web Crypto. Do not generate a new key pair on every open: the gateway then writes a `device_key_changed` audit event each time.
+- [ ] The page sends the subscription and the device identifier, and no account identifier.
+- [ ] The registration uses the same origin as the page, so no cross origin request leaves the browser.
 
 ### M2-S1-T05 Show the notification and handle a tap
 
-- Size: small
+- Size: medium
 - Depends on: M2-S1-T01
 - Implements: WEB-24, WEB-25, WEB-26, WEB-27
-- Read: docs/specs/web-app/web-app.md section 4.5 "The display of a push notification"
-- Files: change `web/sw.js`; create `tests/web-app-worker.ts`; create `tests/web-app-worker.test.ts`
+- Read: docs/specs/web-app/web-app.md section 4.6 "The display of a push notification"
+- Files: create `src/webapp/public/sw.js`; create `tests/webapp-worker.ts`; create `tests/webapp-worker.test.ts`
 - Gives:
-  - `WorkerHarness` in `tests/web-app-worker.ts`: `interface WorkerHarness { clients: { focus(): Promise<void> }[]; push(data: unknown): Promise<void>; click(): Promise<void>; shown: { title: string; body: string }[]; focused: number; opened: string[] }`
-  - `loadWorker` in `tests/web-app-worker.ts`: `loadWorker(): WorkerHarness`
+  - `TestNotification` in `tests/webapp-worker.ts`: `interface TestNotification { title: string; body: string }`
+  - `TestWorker` in `tests/webapp-worker.ts`: `interface TestWorker { push(payload: unknown): Promise<TestNotification[]>; click(): Promise<string>; openWindow(): void }`
+  - `startTestWorker` in `tests/webapp-worker.ts`: `startTestWorker(): Promise<TestWorker>`
 - Uses: none
 
-**Goal.** The service worker shows a notification for every push message, with the display text of the payload. A tap on the notification brings the web app to the front.
+**Goal.** The service worker shows a notification for every push, also for a payload that it cannot read. A tap on the notification brings the web app to the front.
 
 **Steps**
-1. Change `web/sw.js`: add a `push` listener. The handler reads `event.data` and calls `event.waitUntil` with the promise of `self.registration.showNotification`.
-2. The title is `New message`. The body is the `text` field of `event.data.json()` when that call gives an object with a string `text`, and `You have a new message.` otherwise.
-3. A `push` event whose `data` is null or whose `json()` throws gets the same fallback body. The handler catches the error and shows the notification.
-4. Add a `notificationclick` listener. It calls `event.notification.close()` and then `self.clients.matchAll({ type: "window", includeUncontrolled: true })`.
-5. When the list has a client, the handler calls `focus()` on the first one. Otherwise it calls `self.clients.openWindow("/")`.
-6. Create `tests/web-app-worker.ts` with `loadWorker`. It reads `web/sw.js`, runs it with `new Function` and a stub `self`, and records each call of `showNotification`, `focus` and `openWindow`.
+1. Create `src/webapp/public/sw.js`. The service worker listens to the `push` event and to the `notificationclick` event.
+2. For each `push` event it shows a notification with the title `New message` and the `text` field of the payload as its body. It shows a notification for every push, also for a payload that it cannot read.
+3. If the payload is not a JSON object with a `text` field, the body is `You have a new message.`.
+4. A tap on the notification focuses an open window of the web app, or opens the start URL `/` when no window is open.
+5. Create `tests/webapp-worker.ts` with `TestNotification`, `TestWorker` and `startTestWorker`. The helper loads the service worker with fake objects for `self`, the clients and the registration.
 
 **Tests**
 
 | Test name | File | Asserts |
 | --- | --- | --- |
-| `WEB-24: every push event shows a notification` | `tests/web-app-worker.test.ts` | Three push events, one with the payload `{"text":"a"}`, one with the text `not json` and one with `data` null, give 3 calls of `showNotification`. |
-| `WEB-25: the notification has the title and the display text` | same | The call for the payload `{"text":"display-marker-4"}` has the title `New message` and the body `display-marker-4`. |
-| `WEB-26: a payload that is not JSON gets the generic body` | same | The call for the text `not json` has the title `New message` and the body `You have a new message.` |
-| `WEB-27: a tap focuses the app or opens it` | same | With one client in the list, `click()` records 1 call of `focus` and 0 calls of `openWindow`, and with an empty list it records `openWindow` with `/`. |
+| `WEB-24: every push event shows a notification` | `tests/webapp-worker.test.ts` | Three `push` events show three notifications. |
+| `WEB-25: the notification has the title and the text of the payload` | same | The payload `{"text":"Build finished"}` gives a notification with the title `New message` and the body `Build finished`. |
+| `WEB-26: a payload that cannot be read gives the generic body` | same | The payload `hello` and the payload `{"other":1}` each give the body `You have a new message.` |
+| `WEB-27: a tap focuses or opens the web app` | same | With an open window, a tap focuses it and gives the result `focus`. Without a window, a tap opens the URL `/`. |
 
 **Acceptance**
 
 ```sh
-bun test tests/web-app-worker.test.ts
+bun test tests/webapp-worker.test.ts
 bun run check
 ```
 
-Expected: `4 pass`, `0 fail`; exit code 0.
+Expected: `4 pass`, `0 fail`; exit code 0
 
 **Done when**
-- [ ] `web/sw.js` has no `import` and no `export`.
-- [ ] The `push` handler of `web/sw.js` fetches nothing.
+- [ ] The service worker shows a notification in the handler of the push event and not later.
+- [ ] The service worker reads no field of the payload besides `text`.
 
-**Common mistakes.** Do not register the worker as a module: `web/sw.js` is a classic script. Do not open a URL other than `/` on a tap: iOS opens the root of the web app.
-
-### M2-S1-T06 Add the demonstration of the web app
+### M2-S1-T06 Serve the files of the web app
 
 - Size: medium
-- Depends on: M1-S1-T01, M1-S1-T06, M1-S3-T04, M1-S3-T06, M1-S3-T06b, M2-S1-T02, M2-S1-T05
-- Implements: none
-- Read: docs/specs/web-app/web-app.md section 4.1 "The files of the web app"; docs/specs/web-app/web-app.md section 4.5 "The display of a push notification"
-- Files: create `scripts/demo-m2.ts`
-- Gives: none
-- Uses:
-  - `manualClock` in `src/clock.ts`: `manualClock(startMs: number): Clock & { advance(ms: number): void }` (M1-S1-T01)
-  - `startTestIssuer` in `tests/issuer.ts`: `startTestIssuer(): Promise<TestIssuer>` (M1-S1-T06)
-  - `startApp` in `src/app.ts`: `startApp(env: Record<string, string | undefined>, clock?: Clock, extraRoutes?: Route[], transport?: WebPushTransport): Promise<Outcome<App>>` (M1-S3-T06)
-  - `startTestProvider` in `tests/provider.ts`: `startTestProvider(): Promise<TestProvider>` (M1-S3-T04)
-  - `makeSubscription` in `tests/webpush-subscription.ts`: `makeSubscription(endpoint: string): { subscription: { endpoint: string; keys: { p256dh: string; auth: string } }; privateKey: Buffer; publicKey: Buffer; authSecret: Buffer }` (M1-S3-T06b)
-  - `decryptPayload` in `tests/webpush-subscription.ts`: `decryptPayload(body: Buffer, privateKey: Buffer, publicKey: Buffer, authSecret: Buffer): string` (M1-S3-T06b)
-  - `loadPage` in `tests/web-app-page.ts`: `loadPage(): PageHarness` (M2-S1-T02)
-  - `loadWorker` in `tests/web-app-worker.ts`: `loadWorker(): WorkerHarness` (M2-S1-T05)
+- Depends on: M2-S1-T01, M2-S1-T02, M2-S1-T05
+- Implements: WEB-1, WEB-2, WEB-3, SEC-33, SEC-34
+- Read: docs/specs/web-app/web-app.md section 4.1 "The files of the web app"; docs/specs/security/security-controls.md section 4.1 "Secure by default"
+- Files: create `src/webapp/routes.ts`; change `src/server.ts`; create `tests/webapp-files.test.ts`
+- Gives:
+  - `WebappFile` in `src/webapp/routes.ts`: `interface WebappFile { path: string; contentType: string; body: Uint8Array }`
+  - `loadWebappFiles` in `src/webapp/routes.ts`: `loadWebappFiles(dir: string): Promise<Map<string, WebappFile>>`
+  - `webappRoutes` in `src/webapp/routes.ts`: `webappRoutes(config: Config, files: Map<string, WebappFile>): Route[]`
+- Uses: none
 
-**Goal.** A script shows the web app from the files of the gateway to the notification of the service worker. It sends a push notification through the `web-push` package and decrypts it.
+**Goal.** The gateway serves the page, the script, the manifest, the service worker, the icons and the VAPID public key. Every file has the security headers of the specification.
 
 **Steps**
-1. Create `scripts/demo-m2.ts`. The script starts a test issuer, a test provider and the app with a temporary data directory, a publish credential, a manual clock and the transport `{ ca: provider.ca, resolve: () => Promise.resolve(["93.184.216.34"]), agent: provider.agent }`.
-2. The script generates a VAPID key pair with `generateVAPIDKeys` of the `web-push` package and writes the private key into a file of mode `0600`. It sets `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY_FILE`, `VAPID_SUBJECT` `mailto:ops@example.org` and `WEBPUSH_ENDPOINT_ALLOWLIST` `localhost`.
-3. It sends a `GET` request to each path of the table with the header `X-Forwarded-Proto: https`, and it prints `web app files served`.
-4. It registers the device `a2-device-1` for `a2` with the platform `webpush`, the header `Authorization: Bearer <token>`, a device public key of 32 bytes and the subscription of `makeSubscription(provider.webpushUrl)`, and it prints `device registered with status 201`.
-5. It sends a publish request to `a2` on the topic `alerts` with the display text `display-marker-4` and no session.
-6. It advances the clock until the test provider records the Web Push request, decrypts the recorded bytes with `decryptPayload`, and prints `web push notification sent for topic alerts` and `payload text display-marker-4`.
-7. It loads `web/sw.js` with `loadWorker`, calls `push` with the decrypted payload, and prints `notification shown with title New message`.
-8. It stops the app and the test provider and exits with code 0.
+1. Create `src/webapp/routes.ts` with `WebappFile`, `loadWebappFiles` and `webappRoutes`. The routes serve each file of table 1 of the web app specification at its path with its content type, and the script at `/app.js` with the content type `text/javascript`.
+2. The path `/vapid-public-key.json` answers a JSON object with the key `public_key`. The path `/` serves `index.html`.
+3. A file of the web app is served only on an encrypted connection. A request on a plain connection gets status 403.
+4. Every file of the web app is served with the headers `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
+5. The page is served with the header `Content-Security-Policy` and the value `default-src 'self'`. The script is a file of the same origin, so the policy needs no exception.
+6. Change `src/server.ts`: it loads the files from `src/webapp/public` at start and adds the routes.
 
 **Tests**
 
 | Test name | File | Asserts |
 | --- | --- | --- |
-| (none) | | The commands of Acceptance show the result. |
+| `WEB-1: each file is served with its content type` | `tests/webapp-files.test.ts` | A `GET` request for each path of table 1 gets status 200 and the content type of the table. |
+| `WEB-2: the VAPID public key is served as JSON` | same | A `GET` request for `/vapid-public-key.json` gives a JSON object with the key `public_key` and the configured key. |
+| `WEB-3: a file on a plain connection gets 403` | same | With `secure` false, a `GET` request for `/` gets status 403. |
+| `SEC-33: each file has the security headers` | same | A `GET` request for `/` has the headers `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. |
+| `SEC-34: the page has the content security policy` | same | A `GET` request for `/` has the header `Content-Security-Policy` with the value `default-src 'self'`. |
 
 **Acceptance**
 
 ```sh
+bun test tests/webapp-files.test.ts
+bun run check
+```
+
+Expected: `5 pass`, `0 fail`; exit code 0
+
+**Done when**
+- [ ] `src/webapp/routes.ts` reads no file after the start.
+- [ ] The routes of the web app are not behind the check of a connection token.
+
+### M2-S1-T07 Sign the person in through the gateway
+
+- Size: medium
+- Depends on: M2-S1-T06
+- Implements: WEB-28, WEB-29, WEB-30, WEB-31, WEB-32, WEB-33, WEB-37, SEC-35
+- Read: docs/specs/web-app/web-app.md section 4.2 "The sign-in"; docs/specs/security/security-controls.md section 4.2 "Secrets"
+- Files: create `src/webapp/signin.ts`; change `src/server.ts`; change `tests/issuer.ts`; create `tests/webapp-signin.test.ts`
+- Gives:
+  - `SigninSession` in `src/webapp/signin.ts`: `interface SigninSession { id: string; token: string; claims: TokenClaims; createdAt: number }`
+  - `SigninSessions` in `src/webapp/signin.ts`: `interface SigninSessions { create(token: string, claims: TokenClaims): string; get(id: string): SigninSession | undefined; remove(id: string): void; size(): number }`
+  - `createSigninSessions` in `src/webapp/signin.ts`: `createSigninSessions(clock: Clock, random: (bytes: number) => Uint8Array): SigninSessions`
+  - `signinRoutes` in `src/webapp/signin.ts`: `signinRoutes(sessions: SigninSessions, config: Config, keys: IssuerKeys, fetchFn: typeof fetch, random: (bytes: number) => Uint8Array, clock: Clock): Route[]`
+- Uses: none
+
+**Goal.** The gateway signs the person in with the authorization code flow of the token issuer. The connection token stays in the memory of the gateway, and the browser receives only a cookie.
+
+**Steps**
+1. Create `src/webapp/signin.ts` with `SigninSession`, `SigninSessions`, `createSigninSessions` and `signinRoutes`. The sign-in sessions are in memory: a map from a random identifier to the connection token and its claims. They are not in the data directory.
+2. The route `GET /auth/login` redirects to the authorization endpoint of the token issuer. The redirect carries the client identifier, the redirect URI, a `state`, a `nonce` and a `code_challenge` with the method `S256`.
+3. The gateway keeps the `state`, the `nonce` and the code verifier of the sign-in request in memory for 5 minutes.
+4. The route `GET /auth/callback` checks that the `state` matches a sign-in request, and exchanges the code at the token endpoint with the code verifier, the client secret and the redirect URI. A callback whose `state` does not match gets status 400.
+5. The gateway verifies the connection token, creates a sign-in session and sets the cookie `__Host-session` with the attributes `Secure`, `HttpOnly`, `SameSite=Lax` and `Path=/`. The token is not sent to the browser.
+6. The route `POST /auth/logout` deletes the sign-in session and the cookie, and answers status 204.
+7. Change `tests/issuer.ts`: the test issuer serves the authorization endpoint and the token endpoint of the authorization code flow, so a test can sign in.
+8. Change `src/server.ts`: it creates the sign-in sessions and adds their routes.
+
+**Tests**
+
+| Test name | File | Asserts |
+| --- | --- | --- |
+| `WEB-28: the login path redirects to the authorization endpoint` | `tests/webapp-signin.test.ts` | A `GET` request to `/auth/login` answers status 302 with a `Location` that starts with the authorization endpoint of the issuer. |
+| `WEB-29: the redirect carries the parameters of the request` | same | The `Location` has the parameters `client_id`, `redirect_uri`, `state`, `nonce` and `code_challenge`, and the method is `S256`. |
+| `WEB-30: the callback exchanges the code` | same | The test issuer receives at its token endpoint the parameters `code`, `code_verifier`, `client_secret` and `redirect_uri`. |
+| `WEB-31: a callback with another state gets 400` | same | A callback with a `state` that no sign-in request made gets status 400. |
+| `WEB-32: the cookie has its attributes` | same | The answer of the callback sets the cookie `__Host-session` with `Secure`, `HttpOnly`, `SameSite=Lax` and `Path=/`. |
+| `WEB-33: the token is not sent to the browser` | same | The body and the headers of the answer of the callback do not contain the string `token-marker-1`, and the value of the cookie is not the token. |
+| `WEB-37: the logout deletes the session and the cookie` | same | After `POST /auth/logout`, the answer deletes the cookie and the session is gone. |
+| `SEC-35: a sign-in session is not in the data directory` | same | After a sign-in, no file of the data directory contains the identifier of the session or the string `token-marker-1`, and after a restart the gateway answers status 401 for the cookie. |
+
+**Acceptance**
+
+```sh
+bun test tests/webapp-signin.test.ts
+bun run check
+```
+
+Expected: `8 pass`, `0 fail`; exit code 0
+
+**Done when**
+- [ ] The identifier of a sign-in session has 32 random bytes and is not derived from the token.
+- [ ] A sign-in request that is older than 5 minutes is removed from memory.
+
+### M2-S1-T08 Register a notifier for a sign-in session
+
+- Size: medium
+- Depends on: M2-S1-T04, M2-S1-T07
+- Implements: WEB-34, WEB-35, WEB-36
+- Read: docs/specs/web-app/web-app.md section 4.5 "The permission, the subscription and the registration"; docs/specs/push/push-notifications.md section 4.1 "Device registration"
+- Files: change `src/webapp/signin.ts`; change `src/server.ts`; create `scripts/demo-m2.ts`; create `tests/webapp-registration.test.ts`
+- Gives:
+  - `registrationRoute` in `src/webapp/signin.ts`: `registrationRoute(sessions: SigninSessions, devices: Devices, checkSubscription: (value: unknown) => Outcome<Subscription>, config: Config): Route[]`
+- Uses: none
+
+**Goal.** The gateway registers a notifier for the account of a sign-in session. A script shows a notification from a publish request to the service worker.
+
+**Steps**
+1. Change `src/webapp/signin.ts`: add `registrationRoute` with the route `POST /v1/webapp/registration`. It reads the sign-in session from the cookie, and a request without a valid session gets status 401.
+2. The `Origin` header of the request must be the origin of the gateway. Another origin gets status 403.
+3. The route registers a notifier for the account of the sign-in session with the device identifier, the platform `webpush` and the subscription as the token. It answers status 201 for a new device and status 200 for a known device.
+4. Change `src/server.ts`: it adds the route of the registration.
+5. Create `scripts/demo-m2.ts`. The script starts a test push service and a test gateway, signs in through `/auth/login` and `/auth/callback`, and registers a notifier with a subscription of the test push service.
+6. The script opens a session for the service `p1`, creates the service group of the account and `p1`, and sends a publish request of `p1` to the account of the notifier.
+7. The script prints `web push notification sent for topic alerts` when the test push service receives the request. It runs the service worker with the payload, prints `notification shown with title New message`, and stops the gateway.
+
+**Tests**
+
+| Test name | File | Asserts |
+| --- | --- | --- |
+| `WEB-34: a registration without a session gets 401` | `tests/webapp-registration.test.ts` | A `POST` request to `/v1/webapp/registration` without a cookie, and with an unknown cookie, get status 401. |
+| `WEB-35: another origin gets 403` | same | A request with the `Origin` header `https://evil.example` gets status 403, and a request with the origin of the gateway gets status 201. |
+| `WEB-36: the gateway registers a notifier of the account` | same | The device of the registration is a notifier of the account of the sign-in session, and a second registration gets status 200. |
+
+**Acceptance**
+
+```sh
+bun test tests/webapp-registration.test.ts
 bun run scripts/demo-m2.ts
 bun run check
 ```
 
-Expected: `web push notification sent for topic alerts`; exit code 0.
+Expected: `3 pass`, `0 fail`; `notification shown with title New message`; exit code 0
 
 **Done when**
-- [ ] `scripts/demo-m2.ts` writes no token, no secret and no private key.
-- [ ] `scripts/demo-m2.ts` prints no endpoint of a subscription.
+- [ ] The route of the registration accepts no connection token in a header.
+- [ ] `scripts/demo-m2.ts` writes no token, no key and no secret.
 
 ## Carried
 
@@ -370,34 +403,32 @@ None.
 
 | Requirement | How it is verified |
 | --- | --- |
-| WEB-7 | A person opens the web app from the Home Screen of an iPhone with iOS 16.4 or later and sees the control `Enable notifications` and no install message. |
-| WEB-8 | A person opens the page in a Safari tab on an iPhone with iOS 16.4 or later and sees `Add this website to your Home Screen, then open it from there.` and no control. |
-| WEB-8 | A person opens the page in a Safari tab on an iPad with iPadOS 16.4 or later and sees `Add this website to your Home Screen, then open it from there.` and no control. |
-| WEB-12 | A person opens the web app from the Home Screen, sees no permission request, taps `Enable notifications` and gets the permission request of iOS. |
-| WEB-13 | A person taps `Enable notifications` on an iPhone, denies the permission and sees `Notifications are off. Turn them on in Settings.` and no control. |
-| WEB-14 | A person grants the permission on an iPhone, and the gateway receives one device registration for the first open and one for the second open. |
-| WEB-19 | A person with an iPhone on iOS 16.4 grants the permission, and the gateway receives a registration whose `public_key` has 32 bytes. |
-| WEB-24 | A person sends three push notifications to the web app on an iPhone and sees three notifications, and the permission stays. |
-| WEB-27 | A person taps a notification on an iPhone, and the web app opens or comes to the front. |
+| WEB-7 | On an iPhone with iOS 16.4 or later, a person signs in and opens the web app from the Home Screen. The page shows the control `Enable notifications` and no install message. |
+| WEB-8 | On an iPhone with iOS 16.4 or later, a person opens the page in a Safari tab. The page shows `Add this website to your Home Screen, then open it from there.` and no control. An iPad shows the same message. |
+| WEB-12 | On an iPhone, a person opens the web app from the Home Screen and sees no permission request. A tap on `Enable notifications` makes iOS ask for the permission. |
+| WEB-13 | On an iPhone, a person taps `Enable notifications` and denies the permission. The page shows `Notifications are off. Turn them on in Settings.` and no control. |
+| WEB-14 | On an iPhone, a person grants the permission, closes the web app and opens it again. The gateway receives a second registration. |
+| WEB-24 | On an iPhone, a person sends three push notifications to the web app. The iPhone shows three notifications and keeps the permission. |
+| WEB-27 | On an iPhone, a person taps a notification. The web app opens or comes to the front. |
 
 ## Sprint check
 
 ```sh
 bun run check
-bun test tests/web-app-manifest.test.ts tests/web-app-files.test.ts tests/web-app-state.test.ts tests/web-app-subscribe.test.ts tests/web-app-register.test.ts tests/web-app-worker.test.ts
+bun test tests/webapp-manifest.test.ts tests/webapp-state.test.ts tests/webapp-subscribe.test.ts tests/webapp-register.test.ts tests/webapp-worker.test.ts tests/webapp-files.test.ts tests/webapp-signin.test.ts tests/webapp-registration.test.ts
 ```
 
-Expected: exit code 0; `0 fail`.
+Expected: exit code 0; `0 fail`
 
 ## Demonstration
 
-A person runs the script of the sprint and watches a push notification go from a publish request to the notification of the service worker.
+A person runs the script of the sprint and watches a notification go from a publish request to the service worker.
 
 ```sh
 bun run scripts/demo-m2.ts
 ```
 
-Expected: `web push notification sent for topic alerts` and `notification shown with title New message`.
+Expected: `web push notification sent for topic alerts` and `notification shown with title New message`
 
 ## Skills
 
@@ -406,10 +437,11 @@ Sprint list: none
 
 | Task | Skills | Why |
 | --- | --- | --- |
-| M2-S1-T01 | none | The manifest, the icons and the page are static files. |
-| M2-S1-T01b | none | The static routes are a plain module over the router. |
+| M2-S1-T01 | none | The manifest and the icons are static files. |
 | M2-S1-T02 | none | The states of the page are plain functions over the browser objects. |
 | M2-S1-T03 | none | The permission and the subscription use the Push API of the browser. |
-| M2-S1-T04 | none | The key pair uses a small X25519 implementation in the page. |
+| M2-S1-T04 | none | The registration is a fetch request with the cookie of the session. |
 | M2-S1-T05 | none | The service worker is a classic script with two listeners. |
-| M2-S1-T06 | none | The demonstration script needs no skill. |
+| M2-S1-T06 | none | The static routes are a plain module over the router. |
+| M2-S1-T07 | none | The sign-in uses the authorization code flow with the built-in fetch and cryptography. |
+| M2-S1-T08 | none | The registration route and the demonstration script need no skill. |
