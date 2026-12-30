@@ -3,7 +3,7 @@
 Milestone: M2 web app
 Sprint: M2-S1
 Depends on: M1-S5
-Requirements: WEB 1-18, 20-21, 23-41; SEC 33-35
+Requirements: WEB 1-18, 20-21, 23-42; SEC 33-35
 Specifications: docs/specs/web-app/web-app.md, docs/specs/security/security-controls.md
 Tasks: 9
 New dependencies: none

@@ -21,8 +21,8 @@ How to read a sprint entry:
 | M1-S3 | Key packages and groups | 62 |
 | M1-S4 | Messaging | 75 |
 | M1-S5 | Push notifications | 36 |
-| M2-S1 | The web app and its sign-in | 42 |
-| Total | 6 sprints | 322 |
+| M2-S1 | The web app and its sign-in | 43 |
+| Total | 6 sprints | 323 |
 
 ## M1 gateway
 
@@ -119,7 +119,7 @@ Expected result: `web push notification sent for topic alerts` and `notification
 ### M2-S1 The web app and its sign-in
 
 - Goal: The gateway serves the web app and signs a person in, the page registers a notifier for Web Push, and the service worker shows the notification.
-- Requirements: WEB 1-18, 20-21, 23-41; SEC 33-35
+- Requirements: WEB 1-18, 20-21, 23-42; SEC 33-35
 - Specifications: docs/specs/web-app/web-app.md, docs/specs/security/security-controls.md
 - Depends on: M1-S5
 - Deliveries:
