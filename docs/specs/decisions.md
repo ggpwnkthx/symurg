@@ -14,7 +14,7 @@ The column "Status" has one of these values:
 - "Needs the project owner". Only the project owner can decide the question. The row names the requirement that holds until then.
 
 If a decision changes, change the requirements that the row names, then write the new date in the last column.
-A number in this file does not change. The next free number is D-55.
+A number in this file does not change. The next free number is D-56.
 
 The column "Basis" gives the reason of each decision:
 
@@ -106,6 +106,7 @@ The column "Basis" gives the reason of each decision:
 | D-38 | The page gets its connection token from a field in which the person pastes one. | Decision of the orchestrator. The proof of concept has no sign-in. | WEB-18 and WEB-22 of Web app. | Decided 2026-12-30 |
 | D-45 | The gateway serves the page at `/`, the web app manifest at `/manifest.json`, the service worker at `/sw.js` with the scope `/`, two PNG icons and the VAPID public key at `/vapid-public-key.json`. The manifest has `display` `standalone`. | Recommendation of the writer of the specification. A service worker at the root covers the page, and a manifest with `display` `standalone` makes a Home Screen web app. | WEB-1 to WEB-6 of Web app. | Decided 2026-12-30 |
 | D-46 | The page finds iOS in the User-Agent string, treats `navigator.standalone` or the display mode `standalone` as installed, and shows the steps for the Home Screen in the state `install`. | Recommendation of the writer of the specification. iOS has no `beforeinstallprompt` event, so the page must find the state itself. | WEB-7 to WEB-9 of Web app. | Decided 2026-12-30 |
+| D-55 | The page also treats a device as iOS when `navigator.platform` is `MacIntel` and `navigator.maxTouchPoints` is greater than 1. | Decision of the orchestrator. Safari on an iPad reports a Macintosh User-Agent, and an iPad user needs the steps for the Home Screen. | WEB-8 of Web app. | Decided 2026-12-30 |
 | D-47 | A tap on the control `Enable notifications` asks for the notification permission and then subscribes and registers the device. The page shows the message of its state, and table 2 of Web app gives the seven states. | Recommendation of the writer of the specification. Apple asks for a gesture, and a page that fails in silence gives the person no way to continue. | WEB-10 to WEB-23 of Web app. | Decided 2026-12-30 |
 | D-48 | The page subscribes and registers the device again each time it opens. It removes a subscription that the browser refuses or that has expired, and then it subscribes again. | Recommendation of the writer of the specification. iOS has no `pushsubscriptionchange` event, and iOS can delete the data of a site that the person does not open for some time. | WEB-14, WEB-16 and WEB-20 of Web app. | Decided 2026-12-30 |
 | D-49 | The service worker shows a notification with the title `New message` for every push and focuses or opens the web app when the person taps it. | Recommendation of the writer of the specification. iOS revokes the permission of a web app that shows no notification. | WEB-24 to WEB-27 of Web app. | Decided 2026-12-30 |

@@ -79,6 +79,7 @@ The steps are these:
 3. Open the web app from the Home Screen.
 
 The page finds iOS in the User-Agent string, because Safari has no `navigator.userAgentData`.
+A Safari tab on an iPad reports a Macintosh platform, and the page treats `navigator.platform` `MacIntel` with more than one touch point as iOS.
 The page treats the web app as installed if `navigator.standalone` is true or the media query `(display-mode: standalone)` matches.
 
 ### 4.3 The states of the page
@@ -189,7 +190,7 @@ A procedure that subscribes or sends a push notification also needs network acce
 | WEB-5 | Read `/manifest.json`. Make sure that it has `name`, `short_name` and two icons of the type `image/png` with `purpose` `any`. |
 | WEB-6 | Open the page in a desktop browser. Read the service worker registration and the manifest link of the page. Make sure that the registration has the scope `/` and the link names `/manifest.json`. |
 | WEB-7 | On an iPhone with iOS 16.4 or later, open the web app from the Home Screen. Make sure that the page shows the control `Enable notifications` and no install message. |
-| WEB-8 | On an iPhone with iOS 16.4 or later, open the page in a Safari tab. Make sure that the page shows `Add this website to your Home Screen, then open it from there.` and no control. |
+| WEB-8 | On an iPhone with iOS 16.4 or later, open the page in a Safari tab. Make sure that the page shows `Add this website to your Home Screen, then open it from there.` and no control. Repeat on an iPad with iPadOS 16.4 or later. Make sure that the page shows the same message. |
 | WEB-9 | Open the page in a desktop browser without the Push API. Make sure that the page shows `This browser cannot receive push notifications.` and no control. |
 | WEB-10 | Open the page in a desktop browser with the Push API and the permission `default`. Make sure that the page shows the control `Enable notifications` and `Tap Enable notifications. Your device then asks for the permission.` |
 | WEB-11 | Open the page in a desktop browser with a slow network. Make sure that the control appears after the service worker is registered and `/vapid-public-key.json` has answered. |
