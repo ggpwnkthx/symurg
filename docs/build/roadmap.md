@@ -21,8 +21,8 @@ How to read a sprint entry:
 | M1-S3 | Key packages and groups | 62 |
 | M1-S4 | Messaging | 75 |
 | M1-S5 | Push notifications | 36 |
-| M2-S1 | The web app and its sign-in | 43 |
-| Total | 6 sprints | 323 |
+| M2-S1 | The web app and its sign-in | 48 |
+| Total | 6 sprints | 328 |
 
 ## M1 gateway
 
@@ -111,7 +111,8 @@ Directory: docs/build/m2-web-app/
 Goal: A person signs in to the web app, adds it to the Home Screen of an iPhone and receives a push notification.
 Exit demonstration: `bun run scripts/demo-m2.ts`
 Expected result: `web push notification sent for topic alerts` and `notification shown with title New message`
-The demonstration runs the page and the service worker in a test browser, and the checks on an iPhone are in the section Checks by a person.
+The demonstration runs the page and the service worker in a test browser.
+The checks on an iPhone are in the section Checks by a person.
 
 1. Run `bun install` in the repository.
 2. Run `bun run check` and make sure that every test passes.
@@ -120,7 +121,7 @@ The demonstration runs the page and the service worker in a test browser, and th
 ### M2-S1 The web app and its sign-in
 
 - Goal: The gateway serves the web app and signs a person in, the page registers a notifier for Web Push, and the service worker shows the notification.
-- Requirements: WEB 1-18, 20-21, 23-42; SEC 33-35
+- Requirements: WEB 1-18, 20-21, 23-47; SEC 33-35
 - Specifications: docs/specs/web-app/web-app.md, docs/specs/security/security-controls.md
 - Depends on: M1-S5
 - Deliveries:
@@ -130,6 +131,7 @@ The demonstration runs the page and the service worker in a test browser, and th
   - The service worker shows a notification for every push
   - The gateway signs the person in with a bound connection token and keeps it in memory
   - The demonstration script shows a notification from a publish request
+  - The gateway tells the page whether it has a sign-in session
 - Carried: None.
 
 ## Deferred
