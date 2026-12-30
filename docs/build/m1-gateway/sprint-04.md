@@ -353,10 +353,10 @@ Expected: `8 pass`, `0 fail`; exit code 0
 **Steps**
 1. Create `src/messaging/publish.ts` with `PublishInput`, `AcceptedMessage`, `PublishDeps`, `Publisher`, `createPublisher`, `acceptMessage` and `publishStatus`. The checks run in this order: format, channel, policy of a service, lifetime, device of the recipient, group, epoch.
 2. The format check: the recipient must match its pattern, the topic must match `[a-z0-9][a-z0-9._-]{0,63}`, and the idempotency key must have 1 to 128 printable characters. The failures are `failure("to", "The recipient identifier is not valid.")`, `failure("topic", "The topic is not valid.")` and `failure("idempotency_key", "The idempotency key is not valid.")`.
-3. The channel must be `device`, `service` or `conversation`, and a service sender must use `service`: `failure("channel", "The channel of the message is not valid.")`. A service sender needs a rule of the publish policy for the service, the account and the topic, or the result is `failure("policy", "No rule of the publish policy permits the service.")`.
+3. The channel must be `device`, `service` or `conversation`: `failure("channel", "The channel of the message is not valid.")`. A service on another channel gets `failure("service_channel", "A service sends only on the channel service.")`. A service needs a rule of the publish policy for the service, the account and the topic: `failure("policy", "No rule of the publish policy permits the service.")`.
 4. The time to live must not exceed the lifetime of the topic: `failure("ttl", "The time to live is longer than the lifetime of the topic.")`. A recipient that is an account must have a registered device: `failure("no_device", "The recipient has no registered device.")`. A recipient that is a service needs no registered device.
 5. The lifetime of the message is the lifetime of the topic of the recipient account, or the shorter time to live of the sender. The group lookup gives its own failure.
-6. `publishStatus` gives 400 for the format, the channel and the lifetime, 403 for the policy and the member, 404 for a recipient without a device, and 409 for the group and the epoch.
+6. `publishStatus` gives 400 for the format, the channel and the lifetime, 403 for the service channel, the policy and the member, 404 for a recipient without a device, and 409 for the group and the epoch.
 7. An accepted message gets the next sequence number, the identifier, the expiry time, its record and its pending events. The metric `messages_published_total` increases.
 8. A rejected message writes the audit event `publish_rejected` with the reason as its result.
 
@@ -393,7 +393,7 @@ Expected: `8 pass`, `0 fail`; exit code 0
 - Size: medium
 - Depends on: M1-S4-T06, M1-S4-T03
 - Implements: MSG-1, MSG-2, MSG-9, MSG-50
-- Secondary: MSG-3, MSG-5, MSG-7, MSG-8, MSG-45
+- Secondary: MSG-3, MSG-5, MSG-7, MSG-8, MSG-45, MSG-46
 - Read: docs/specs/messaging/messaging.md section 4.2 "The channels of a message"; docs/specs/messaging/messaging.md section 4.3 "The publish policy"; docs/specs/messaging/messaging.md section 4.12 "The answers to a member"
 - Files: change `src/messaging/publish.ts`; change `src/messaging/routes.ts`; change `src/server.ts`; create `tests/publish-policy.test.ts`
 - Gives:
@@ -426,6 +426,7 @@ Expected: `8 pass`, `0 fail`; exit code 0
 | `MSG-3: a service without a rule gets 403` | same | With a rule for `p1` and the account `a1`, a request of `p1` to `a2` gets status 403. |
 | `MSG-50: a member without permission gets 403` | same | A publish request with a token of the account `a1` and a device of `a1` to `a2` on the channel `conversation` without a grant gets status 403, and with a grant of `a2` for `a1` and a conversation group it gets status 202. A token whose `jkt` names no device of `a1` gets status 403. |
 | `MSG-5 MSG-7 MSG-8 MSG-45: each failed check of a request gives its status` | same | A request with the recipient `a b`, with the topic `Alerts`, with `ttl_seconds` 86401 or with the channel `sms` gets status 400, and a request to the account `a9` without a device gets status 404. |
+| `MSG-46: a service on another channel gets 403` | same | With a rule for `p1`, `a1` and the topic `alerts`, a `POST` request of the service `p1` to `a1` with the channel `device` gets status 403, and the same request with the channel `conversation` gets status 403. |
 
 **Acceptance**
 
@@ -434,7 +435,7 @@ bun test tests/publish-policy.test.ts
 bun run check
 ```
 
-Expected: `6 pass`, `0 fail`; exit code 0
+Expected: `7 pass`, `0 fail`; exit code 0
 
 **Done when**
 - [ ] The route of the messages takes the sender from the connection token and from no field of the body.
@@ -534,7 +535,7 @@ Expected: `3 pass`, `0 fail`; exit code 0
 | Test name | File | Asserts |
 | --- | --- | --- |
 | `MSG-20: the events of a member go out in the order of their numbers` | `tests/delivery.test.ts` | A member with two pending events of one group receives the event 1 before the event 2. |
-| `MSG-21: the event frame carries the fields of the message` | same | The `event` frame of a message has the keys `message_id`, `sender`, `topic`, `sequence`, `message` and `expires_at` with the values of the message. |
+| `MSG-21: the event frame carries the keys of a message, a commit and a welcome` | same | The `event` frame of a message has the keys `group_id`, `number`, `kind`, `epoch`, `sender`, `message_id`, `topic`, `sequence`, `message` and `expires_at`, and the `event` frame of a commit and of a welcome has the keys `group_id`, `number`, `kind`, `epoch`, `sender` and `payload`. |
 | `MSG-22: at most 32 events are in flight` | same | With `EVENTS_IN_FLIGHT` set to 2, a member with three pending events receives two events, and the third after the receipt for the first. |
 | `MSG-23 MSG-24: a receipt removes the pending event` | same | After the member sends a `receipt` frame with the number 1, the pending event 1 is gone and the event 2 arrives. |
 | `MSG-25: an event without a receipt is sent again after 30 seconds` | same | With a manual clock, an event that was sent and has no receipt is sent again after the clock advances 30 seconds and the gateway sweeps. |
@@ -565,7 +566,7 @@ Expected: `7 pass`, `0 fail`; exit code 0
   - `PushRequests` in `src/messaging/push-requests.ts`: `interface PushRequests { request(device: Device, message: MessageRecord): void; cancel(messageId: string): void }`
   - `PublishExtras` in `src/messaging/publish.ts`: `interface PublishExtras { idempotency: IdempotencyKeys; push: PushRequests; sessions: Sessions; devices: DeviceReader }`
   - `GroupEventWriter` in `src/groups/events.ts`: `interface GroupEventWriter { append(event: NewGroupEvent): Promise<void>; confirm(gid: string, n: number, member: MemberRef): Promise<boolean>; markSent(gid: string, n: number, member: MemberRef): Promise<void>; removeMember(member: MemberRef, gid?: string): Promise<void>; sweep(): Promise<void> }`
-  - `createGroupEvents` in `src/groups/events.ts`: `createGroupEvents(store: Store, clock: Clock, push: PushRequests, devices: DeviceReader, sessions: Sessions): GroupEvents`
+  - `createGroupEvents` in `src/groups/events.ts`: `createGroupEvents(store: Store, clock: Clock, messages: Messages, push: PushRequests, devices: DeviceReader, sessions: Sessions): GroupEvents`
 - Uses:
   - `acceptMessage` in `src/messaging/publish.ts`: `acceptMessage(sender: MemberRef, input: PublishInput, deps: PublishDeps, extras: PublishExtras): Promise<Outcome<AcceptedMessage>>` (M1-S4-T07)
   - `Clock` in `src/clock.ts`: `interface Clock { now(): number }` (M1-S1-T01)
@@ -573,8 +574,8 @@ Expected: `7 pass`, `0 fail`; exit code 0
   - `DeviceReader` in `src/devices/devices.ts`: `interface DeviceReader { get(account: string, deviceId: string): Promise<Device | undefined>; list(account: string): Promise<Device[]>; byToken(token: string): Promise<Device | undefined> }` (M1-S2-T01)
   - `GroupEvents` in `src/groups/events.ts`: `interface GroupEvents extends GroupEventWriter, GroupEventReader { deliverable(member: MemberRef, inFlight: number, clock: Clock, timeoutSeconds: number): Promise<GroupEvent[]> }` (M1-S4-T08)
   - `IdempotencyKeys` in `src/messaging/idempotency.ts`: `interface IdempotencyKeys { find(senderKey: string, key: string): Promise<IdempotencyRecord | undefined>; save(senderKey: string, key: string, messageId: string, digest: string): Promise<void>; sweep(): Promise<void> }` (M1-S4-T07)
-  - `MemberRef` in `src/session/sessions.ts`: `type MemberRef = { kind: "device"; account: string; deviceId: string } | { kind: "service"; service: string }` (M1-S2-T04)
   - `MessageRecord` in `src/messaging/messages.ts`: `interface MessageRecord { id: string; groupId: string; sender: MemberRef; recipient: string; channel: string; topic: string; sequence: number; message: string; displayText: string | null; createdAt: number; expiresAt: number }` (M1-S4-T05)
+  - `Messages` in `src/messaging/messages.ts`: `interface Messages { add(record: MessageRecord): Promise<void>; get(id: string): Promise<MessageRecord | undefined>; ofGroup(groupId: string): Promise<MessageRecord[]>; remove(id: string): Promise<void>; sweep(): Promise<MessageRecord[]> }` (M1-S4-T08)
   - `NewGroupEvent` in `src/groups/events.ts`: `interface NewGroupEvent { groupId: string; member: MemberRef; kind: "commit" | "welcome" | "message"; epoch: number; sender: MemberRef | null; payload: string; message: MessageRef | null; expiresAt: number }` (M1-S4-T05)
   - `publishStatus` in `src/messaging/publish.ts`: `publishStatus(reason: string): number` (M1-S4-T06)
   - `Sessions` in `src/session/sessions.ts`: `interface Sessions extends SessionReader { open(socket: Socket): void; message(socket: Socket, data: string | Uint8Array): void; closed(socket: Socket): void; send(member: MemberRef, frame: unknown): boolean; close(member: MemberRef, code: number): void; closeAll(code: number): void; sweep(): void }` (M1-S2-T04)
@@ -589,7 +590,7 @@ Expected: `7 pass`, `0 fail`; exit code 0
 4. A message that expires gets no push notification. The sweep of the gateway removes the pending events of the expired messages and calls `push.cancel` for each of them before it runs the sweep of the events.
 5. Change `src/groups/events.ts`: `sweep` requests a push notification for a message whose receipt does not arrive in `RECEIPT_TIMEOUT_SECONDS`. The request is made one time for each message and device.
 6. When a session closes, the pending events of its member stay in the queue, and the member receives them on its next session.
-7. Change `src/server.ts`: it passes the push requests, the sessions and the devices to the publisher and to the events. Its sweep calls `messages.sweep()`, cancels the push requests of the expired messages and then calls `events.sweep()`.
+7. Change `src/server.ts`: it passes the push requests, the sessions and the devices to the publisher, and the messages, the push requests, the sessions and the devices to the events. Its sweep calls `messages.sweep()`, cancels the push requests of the expired messages and then calls `events.sweep()`.
 
 **Tests**
 
@@ -618,7 +619,7 @@ Expected: `6 pass`, `0 fail`; exit code 0
 ### M1-S4-T10 Limit the rate of sending
 
 - Size: small
-- Depends on: M1-S4-T06, M1-S4-T07, M1-S4-T09
+- Depends on: M1-S4-T06, M1-S4-T06b, M1-S4-T07, M1-S4-T09
 - Implements: MSG-29, MSG-30
 - Read: docs/specs/messaging/messaging.md section 4.1 "The message"; docs/specs/security/security-controls.md section 4.4 "Rate limits"
 - Files: change `src/messaging/publish.ts`; change `src/messaging/routes.ts`; change `src/server.ts`; create `tests/publish-limits.test.ts`
@@ -642,7 +643,7 @@ Expected: `6 pass`, `0 fail`; exit code 0
 **Goal.** The gateway refuses a publish request when its sender sends more than 120 publish requests per minute. It refuses a message when its recipient account receives more than 600 messages per minute.
 
 **Steps**
-1. Change `src/messaging/routes.ts`: `messageRoutes` takes the limit module and the audit function. The route refuses a request when the subject of its token has sent more than `MESSAGES_PER_MINUTE_PER_SENDER` publish requests in one minute: `failure("rate", "The sender exceeds the limit of publish requests per minute.")`.
+1. Change `src/messaging/routes.ts`: `messageRoutes` takes the limit module and the audit function. The bucket of the limit is the sender member of the token, the service or the client device, so the devices of one account do not share it. A request above `PUBLISH_REQUESTS_PER_MINUTE_PER_SENDER` in one minute gets `failure("rate", "The sender exceeds the limit of publish requests per minute.")`.
 2. The limit of the sender counts the publish requests over HTTP only. A `publish` frame is limited by the frames of its session.
 3. Change `src/messaging/publish.ts`: `acceptMessage` refuses a message when the recipient account receives more than `MESSAGES_PER_MINUTE_PER_ACCOUNT` messages per minute: `failure("rate", "The recipient exceeds the limit of messages per minute.")`.
 4. `publishStatus` gives 429 for that reason. The route answers status 429 for both limits and writes the audit event `rate_limited` with the subject, the address and the result `429`.
@@ -653,7 +654,8 @@ Expected: `6 pass`, `0 fail`; exit code 0
 | Test name | File | Asserts |
 | --- | --- | --- |
 | `MSG-29: the 121st publish request of a sender in a minute gets 429` | `tests/publish-limits.test.ts` | With a manual clock, 120 publish requests of a service in one minute are accepted and the next one gets status 429 with the header `Retry-After`. |
-| `MSG-29: the limit of the sender counts publish requests only` | same | With `MESSAGES_PER_MINUTE_PER_SENDER` set to 1, a second `publish` frame of a member on its session gets a `published` frame, and the second publish request of the same member over HTTP gets status 429. |
+| `MSG-29: the limit of the sender counts publish requests only` | same | With `PUBLISH_REQUESTS_PER_MINUTE_PER_SENDER` set to 1, a second `publish` frame of a member on its session gets a `published` frame, and the second publish request of the same member over HTTP gets status 429. |
+| `MSG-29: the devices of one account do not share the limit` | same | With `PUBLISH_REQUESTS_PER_MINUTE_PER_SENDER` set to 1, a publish request of the device `d1` of `a1` gets status 202, and a publish request of the device `d2` of `a1` in the same minute also gets status 202. |
 | `MSG-30: a message above the limit of the recipient gets 429` | same | With `MESSAGES_PER_MINUTE_PER_ACCOUNT` set to 2, the third message from two services to one account gets status 429. |
 
 **Acceptance**
@@ -663,7 +665,7 @@ bun test tests/publish-limits.test.ts
 bun run check
 ```
 
-Expected: `3 pass`, `0 fail`; exit code 0
+Expected: `4 pass`, `0 fail`; exit code 0
 
 **Done when**
 - [ ] A message that the limit refuses creates no record and no pending event.

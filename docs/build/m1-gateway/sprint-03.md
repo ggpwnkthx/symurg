@@ -151,7 +151,7 @@ Expected: `8 pass`, `0 fail`; exit code 0
 | `ENC-36: a key package that the committer has not taken cannot be used` | same | `markUsed` gives false for a key package in the state `available` and for a key package that another member took. |
 | `ENC-37: a commit changes the key package to used` | same | `markUsed` with the member that took it changes the state to `used` and sets the group identifier, and the key package is no longer available. |
 | `ENC-39: a key package whose lifetime has ended is refused` | same | A key package whose lifetime ended one second ago gets status 400, and after the sweep of the gateway the gauge `key_packages_available` counts no key package whose lifetime has ended. |
-| `SEC-26: a key package for a revoked account gets 403` | same | After `gateway.revocations.revoke("p1")`, a `POST` request to `/v1/services/p1/key-packages` with a valid token of `p1` gets status 403. |
+| `SEC-26: a key package for a revoked account gets 403` | same | After `gateway.revocations.revoke("p1")`, a `POST` request to `/v1/services/p1/key-packages` with a valid token of `p1` gets status 403. After `gateway.revocations.revoke("a1")`, a `POST` request to `/v1/devices` with the key `key_packages` and a valid token of `a1` gets status 403. |
 
 **Acceptance**
 
@@ -193,7 +193,7 @@ Expected: `8 pass`, `0 fail`; exit code 0
 2. The answer holds no device token, no platform and no web push subscription. An account without client devices gets an empty list.
 3. Add the route `GET /v1/services/{service}/key-packages`. It answers with the available key packages of the service in the same form, and each element has the key `service`.
 4. A failed check of the request gets the status of `authStatus` for both paths. A member can read the key packages of another account, because a sender needs them to add the devices of a recipient.
-5. Each request to the three paths counts toward the limit of `KEY_PACKAGE_REQUESTS_PER_MINUTE` of the subject of its token. A request above the limit gets status 429, and the route writes the audit event `rate_limited` with the subject, the address and the result `429`.
+5. Each request to the three paths counts toward the limit of `KEY_PACKAGE_REQUESTS_PER_MINUTE` of the member of its token: the service for a service token, and the device for an account token. A request above the limit gets status 429, and the route writes the audit event `rate_limited` with the subject, the address and the result `429`.
 6. Change `src/server.ts`: it passes the limit module and the audit function to the key package routes.
 
 **Tests**
@@ -462,15 +462,15 @@ Expected: `7 pass`, `0 fail`; exit code 0
   - `RateLimiter` in `src/session/limits.ts`: `interface RateLimiter { allow(bucket: string, limit: number, windowSeconds: number): { allowed: boolean; retryAfter: number }; sweep(): void }` (M1-S2-T03)
   - `Store` in `src/store/store.ts`: `interface Store { put<T>(collection: string, key: string, value: T): Promise<void>; get<T>(collection: string, key: string): Promise<T | undefined>; list<T>(collection: string): Promise<T[]>; delete(collection: string, key: string): Promise<void>; close(): Promise<void> }` (M1-S1-T04)
 
-**Goal.** A commit arrives in a `commit` frame of a session. The gateway advances the epoch of the group and records the new members. It adds a commit event for every other member and a welcome event for each new member.
+**Goal.** A commit arrives in a `commit` frame of a session. The gateway advances the epoch of the group and records the new members. It adds a commit event for every member of its epoch except the committer and a welcome event for each new member.
 
 **Steps**
 1. Create `src/groups/events.ts` with `GroupEvent`, `NewGroupEvent`, `GroupEventWriter`, `GroupEventReader`, `GroupEvents` and `createGroupEvents`. The records are in the collection `events` with the key of the group, the number and the member. `append` gives the event the next number of its group.
-2. Change `src/groups/frames.ts`: the handler of the frame `commit` reads the fields `commit` and `welcomes`, decodes the commit and checks it for the member of the session. A frame without a public commit message is malformed and gets an `error` frame with the code `bad_request` and the status 400.
+2. Change `src/groups/frames.ts`: the handler of the frame `commit` reads the fields `commit` and `welcomes`, decodes the commit and checks it for the member of the session. A frame that is not a JSON object with the keys `commit` and `welcomes`, and a frame whose `commit` is not a public MLS commit message, are malformed: each gets an `error` frame with the code `bad_request` and the status 400.
 3. A commit for an unknown group gets an `error` frame with the code `not_found` and the status 404. A commit for a known group that fails a check gets a `commit_result` frame with the keys `group_id`, `accepted` and `code`, and `accepted` is false.
 4. The code is `bad_request` for `proposal`, `remove` and `welcome`, `forbidden` for `sender`, `member` and `update`, `conflict` for `epoch`, `key`, `add` and `size`, and `rate_limited` for `rate`.
 5. An accepted commit increases the epoch of the group by one, marks each added key package as used, adds the new members and replaces the signature key of an updated leaf. It removes the removed leaves and calls `removeMember` for each removed member with the identifier of the group.
-6. The gateway adds a commit event for every member of the group except the committer, and a welcome event for each added member. Each event carries the epoch of the commit and the bytes of the commit or of the welcome in base64url.
+6. The gateway adds a commit event for every member of its epoch except the committer, and a welcome event for each added member. Each event carries the epoch of the commit and the bytes of the commit or of the welcome in base64url.
 7. The answer is the frame `commit_result` with the keys `group_id`, `epoch` and `accepted`, and `accepted` is true. The audit events `member_added`, `member_removed` and `device_key_changed` are written, and the metric `group_commits_total` increases.
 8. Change `src/server.ts`: it creates the group events and passes them to the handlers.
 
